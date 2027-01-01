@@ -48,6 +48,24 @@ Run of phase F0 (300 frames, release):
   arbitration or wait handling (or a service event the waiting threads
   expect), not a missing GPU job.
 
-Next: trace who last locked the arbiter addresses (0x330C0D4C, 0x330C0D84,
-0x6BD8DC, 0x32FE5F08) and check `arbiter_signal`/wait wake-ups; then continue
-F1 (boot to first frame) and F2 (fragment lighting, GPU output).
+### Arbitration trace
+
+`--trace=svc` now includes `svc 0x22` (ArbitrateAddress). The decoded waiting
+addresses are `0x330BEC4C` (thread 3), `0x330BEC88` (thread 4), `0x6BD8DC`
+(thread 5) and `0x32FE5F08` (thread 7):
+
+- Threads 3 and 4 are ping-ponging on stack locks: thread 3 waits on
+  `0x330BEC4C` / `0x330BEC50` / `0x330BEAB0`, thread 0 signals them (847
+  signals in 8 frames); they are running, not stuck.
+- Thread 5 waits once, at frame 1, on `0x6BD8DC` with type 1
+  (`WAIT_IF_LESS_THAN`) and value 1, and nothing ever signals that address.
+  The word reads 0 and `--watch=6BD8DC` shows no write at all during the run
+  (zero-initialised). So a lock/flag that another thread or service was
+  expected to set to 1 never changes.
+- Thread 7 waits on `0x32FE5F08`/`0x32FE5F0C`; thread 0 signals it at frames
+  7 and 8, so it makes slow progress.
+
+Next: find what should set `0x6BD8DC` (a lock/flag in the game's heap) —
+likely a subsystem thread that never runs because the scheduler parks
+everything behind thread 8's event loop or a missing service notification —
+then continue F1 (boot to first frame) and F2 (fragment lighting, GPU output).

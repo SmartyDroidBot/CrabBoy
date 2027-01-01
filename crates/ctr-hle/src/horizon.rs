@@ -554,7 +554,7 @@ impl Horizon {
                 // GetSystemTick, SleepThread and the waits are left out of
                 // the trace: programs poll with them.
                 let traced = self.trace & crate::trace::SVC != 0
-                    && !matches!(number, 0x0A | 0x22 | 0x24 | 0x25 | 0x28 | 0x32);
+                    && !matches!(number, 0x0A | 0x24 | 0x25 | 0x28 | 0x32);
                 let args: [u32; 5] = std::array::from_fn(|n| self.cpu.reg(n));
                 match svc::call(self, number) {
                     Outcome::Done => {}
