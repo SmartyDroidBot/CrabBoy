@@ -22,11 +22,6 @@ gba_bios.bin
 iwram_dump.bin
 **/*.bin
 
-# Local reference checkout only; never part of CrabBoy
+# Local reference checkouts only; never part of CrabBoy. `target/ref/` is
+# already ignored through `/target` above.
 /mgba-master/
-
-# Local tool settings
-.claude/settings.local.json
-
-# Stuck Windows build scripts (leftover from an aborted Windows build)
-target_stuck_windows/
