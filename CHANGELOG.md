@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-01
+
+First feature-complete, playability-focused release: Game Boy, Game Boy
+Color and Game Boy Advance on desktop, CLI and WebAssembly, with cartridge
+saves, RTC, save states, HLE and real-BIOS boot, a SameBoy-derived FIFO PPU
+for GB/GBC, hardware-accurate CGB HDMA/GDMA, and a playability-first CI gate
+(accuracy suites are published as a known-issues report).
+
 ### Added
 - `accuracy --dump-failures DIR` writes the frame of every failing screenshot
   test in the reference encoding for diffing.
