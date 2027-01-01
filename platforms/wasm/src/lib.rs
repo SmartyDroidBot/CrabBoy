@@ -133,11 +133,6 @@ pub mod bindings {
             self.rgba.len()
         }
 
-        /// A copy of the RGBA framebuffer.
-        pub fn frame_rgba(&self) -> Vec<u8> {
-            self.rgba.clone()
-        }
-
         /// Drain audio produced since the last call as interleaved stereo
         /// `f32` samples in `-1.0..=1.0` at [`Emulator::audio_rate`].
         pub fn take_audio(&mut self) -> Vec<f32> {

@@ -26,15 +26,6 @@ impl Kind {
             Kind::Gba => "gba",
         }
     }
-
-    /// The conventional file extension.
-    pub fn extension(self) -> &'static str {
-        match self {
-            Kind::Gb => "gb",
-            Kind::Gbc => "gbc",
-            Kind::Gba => "gba",
-        }
-    }
 }
 
 /// Options for [`load_with`].

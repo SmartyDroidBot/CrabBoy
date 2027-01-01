@@ -35,21 +35,4 @@ impl Button {
         Button::Left,
         Button::Right,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Button::A => "A",
-            Button::B => "B",
-            Button::X => "X",
-            Button::Y => "Y",
-            Button::L => "L",
-            Button::R => "R",
-            Button::Start => "Start",
-            Button::Select => "Select",
-            Button::Up => "Up",
-            Button::Down => "Down",
-            Button::Left => "Left",
-            Button::Right => "Right",
-        }
-    }
 }

@@ -1,8 +1,7 @@
 //! Game Boy memory bus.
 //!
 //! Routes reads/writes across the full 16-bit address space and drives the
-//! clocked devices (timer, PPU). This type implements [`emu_core::Bus`] so it
-//! can be driven generically; the CPU executes against it as the concrete
+//! clocked devices (timer, PPU, APU). The CPU executes against the concrete
 //! `gb_core::bus::Bus`.
 
 use crate::cartridge::Cartridge;
@@ -598,36 +597,6 @@ impl Bus {
 
     pub fn frame(&self) -> &[u8] {
         &self.ppu.frame_buffer
-    }
-}
-
-impl emu_core::Addressable for Bus {
-    fn read(&self, addr: u32) -> u8 {
-        self.read(addr as u16)
-    }
-
-    fn write(&mut self, addr: u32, value: u8) {
-        self.write(addr as u16, value)
-    }
-}
-
-impl emu_core::Bus for Bus {
-    fn tick(&mut self, cycles: u32) {
-        self.step(cycles);
-    }
-
-    fn request_interrupt(&mut self, bit: u32) {
-        if bit < 5 {
-            self.io[0x0F] |= 1 << bit;
-        }
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
     }
 }
 

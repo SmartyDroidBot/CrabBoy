@@ -15,12 +15,6 @@ impl AudioBuffer {
         }
     }
 
-    pub fn with_capacity(n: usize) -> Self {
-        AudioBuffer {
-            samples: Vec::with_capacity(n),
-        }
-    }
-
     pub fn push(&mut self, left: Sample, right: Sample) {
         self.samples.push(left);
         self.samples.push(right);

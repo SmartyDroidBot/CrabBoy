@@ -236,12 +236,6 @@ impl Cpu {
         }
     }
 
-    /// Direct read of r15 (actual address, not +8/+4), used by the decoders.
-    #[inline]
-    pub fn raw_pc(&self) -> u32 {
-        self.pc
-    }
-
     /// Branch: clear the bottom bits according to mode, and clear the T flag
     /// (the caller handles setting it for `BX`).
     #[inline]
@@ -389,11 +383,6 @@ impl Cpu {
         self.take_exception(VECTOR_IRQ, mode::IRQ, lr_value, false);
     }
 
-    /// FIQ exception.
-    pub fn fiq(&mut self, lr_value: u32) {
-        self.take_exception(VECTOR_FIQ, mode::FIQ, lr_value, true);
-    }
-
     /// Direct register write used by exception return paths (MRS/MSR/LDM^).
     pub fn set_spsr(&mut self, mode: u32, value: u32) {
         self.spsr[bank_index(mode)] = value;
@@ -432,11 +421,6 @@ impl Cpu {
     /// Whether IRQ is masked.
     pub fn irq_masked(&self) -> bool {
         self.cpsr & flag::I != 0
-    }
-
-    /// Whether FIQ is masked.
-    pub fn fiq_masked(&self) -> bool {
-        self.cpsr & flag::F != 0
     }
 
     pub fn in_thumb(&self) -> bool {

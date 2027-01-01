@@ -187,22 +187,6 @@ impl Default for Timer {
     }
 }
 
-impl emu_core::device::Device for Timer {
-    fn kind(&self) -> &'static str {
-        "Timer"
-    }
-
-    fn reset(&mut self) {
-        *self = Timer::new();
-    }
-
-    fn tick(&mut self, cycles: u32, bus: &mut dyn emu_core::bus::Bus) {
-        if let Some(gb) = bus.as_any_mut().downcast_mut::<crate::bus::Bus>() {
-            self.step(cycles, &mut gb.io);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
