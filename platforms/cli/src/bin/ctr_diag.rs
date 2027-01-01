@@ -203,6 +203,14 @@ fn run_hle(
         );
     }
     println!("services: {}", h.service_names().join(", "));
+    if args.iter().any(|a| a == "--objects") {
+        for (handle, id) in h.kernel.handle_list() {
+            println!(
+                "  handle {handle:#x} -> object {id}: {:?}",
+                h.kernel.objects[id]
+            );
+        }
+    }
     if args.iter().any(|a| a == "--regs") {
         for (id, thread) in h.kernel.threads.iter().enumerate() {
             let regs = if h.kernel.current == Some(id) {

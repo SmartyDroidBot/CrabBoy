@@ -186,6 +186,15 @@ impl Kernel {
     }
 
     /// The object behind a handle, the pseudo-handles included.
+    /// Every live handle and the object it names, in handle order.
+    pub fn handle_list(&self) -> Vec<(Handle, ObjId)> {
+        self.handles
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| slot.map(|id| ((i + 1) as Handle, id)))
+            .collect()
+    }
+
     pub fn resolve(&self, handle: Handle) -> Option<ObjId> {
         if handle == CURRENT_THREAD {
             let current = self.current?;
