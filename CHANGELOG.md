@@ -70,8 +70,9 @@ All notable changes to this project are documented here. The format follows
   background and object FIFOs and per-pixel mixing into `gb-core`'s PPU,
   replacing the span renderer. Mode 3 now ends on the calibrated STAT
   timeline while the FIFO drains the last pixels. Register-write timing,
-  DMG OR-glitch, CGB hardware palette repaint and CPU CGB C fetcher
-  behaviour are modelled. Mealybug coverage rises from 9 to 15 (DMG) and
+  DMG OR-glitch, CGB hardware palette repaint, CPU CGB C fetcher behaviour
+  and the one-dot DMG LCDC write delay are modelled. Mealybug coverage rises
+  from 9 to 15 (DMG) and
   from 11 to 19 (CGB), with mooneye PPU timing tests, dmg-acid2/cgb-acid2
   and the baseline preserved: accuracy baseline **168/313** (14
   improvements, 0 regressions). Remaining Mealybug failures are mid-line

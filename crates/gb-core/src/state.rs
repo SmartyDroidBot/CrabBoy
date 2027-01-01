@@ -394,6 +394,8 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
         mode2_len,
         line_dot,
         mode3_end_line_dot,
+        prev_lcdc: shadow_lcdc,
+        lcdc_change_dot: u32::MAX,
         engine_tail,
         first_line,
         vblank_interrupts,

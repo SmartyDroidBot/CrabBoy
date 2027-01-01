@@ -277,6 +277,10 @@ pub struct Ppu {
     /// Line dot at which mode 3 ends and STAT reports mode 0. The last pixels
     /// of the line may still drain from the FIFO after this point.
     pub(crate) mode3_end_line_dot: u32,
+    /// Previous LCDC value and the line dot of the chunk where it changed.
+    /// DMG hardware applies LCDC writes one dot later than the chunk boundary.
+    pub(crate) prev_lcdc: u8,
+    pub(crate) lcdc_change_dot: u32,
     /// True while the last pixels of a line are draining in mode 0.
     pub(crate) engine_tail: bool,
     /// Right after LCD enable, line 0 runs in mode 0 and jumps straight to
@@ -369,6 +373,8 @@ impl Ppu {
             mode2_len: MODE2_LEN,
             line_dot: 0,
             mode3_end_line_dot: 0,
+            prev_lcdc: 0,
+            lcdc_change_dot: u32::MAX,
             engine_tail: false,
             first_line: false,
             bg_fifo: Fifo::default(),
@@ -466,6 +472,16 @@ impl Ppu {
         self.engine_phase = EnginePhase::Main;
         self.engine_wait = 0;
         self.pal_glitch_active = false;
+    }
+
+    /// Effective LCDC for the engine tick at `line_dot`. DMG mid-line writes
+    /// take one more dot to reach the pixel pipeline than our bus boundary.
+    fn engine_lcdc(&self, io: &[u8; 0x80], line_dot: u32) -> u8 {
+        if !self.cgb_hw && line_dot == self.lcdc_change_dot {
+            self.prev_lcdc
+        } else {
+            io[0x40]
+        }
     }
 
     fn reset_frame_state(&mut self) {
@@ -674,6 +690,10 @@ impl Ppu {
             } else if was_on && !now_on {
                 self.lcd_off(io);
             } else if now_on {
+                if !self.cgb_hw {
+                    self.prev_lcdc = old;
+                    self.lcdc_change_dot = self.line_dot;
+                }
                 if old & LCDC_WIN_ENABLE != 0
                     && new & LCDC_WIN_ENABLE == 0
                     && self.window_is_being_fetched
@@ -1125,7 +1145,7 @@ impl Ppu {
     }
 
     fn engine_main(&mut self, local_dot: u32, io: &mut [u8; 0x80], vram: &[u8; 0x4000]) -> bool {
-        let lcdc = io[0x40];
+        let lcdc = self.engine_lcdc(io, local_dot);
         let pos = self.position_in_line;
         let scx = io[0x43];
         let wx = io[0x4B];
@@ -1316,7 +1336,7 @@ impl Ppu {
         self.n_visible_objs -= 1;
         let match_x = x_for_object_match(self.position_in_line);
         let can_fetch = self.n_visible_objs != 0
-            && ((io[0x40] & LCDC_OBJ_ENABLE) != 0 || self.cgb_hw)
+            && ((self.engine_lcdc(io, local_dot) & LCDC_OBJ_ENABLE) != 0 || self.cgb_hw)
             && self.objects_x[(self.n_visible_objs - 1) as usize] == match_x;
         if can_fetch {
             self.during_object_fetch = true;
@@ -1355,7 +1375,7 @@ impl Ppu {
     }
 
     fn render_pixel_if_possible(&mut self, local_dot: u32, io: &[u8; 0x80]) {
-        let lcdc = io[0x40];
+        let lcdc = self.engine_lcdc(io, local_dot);
         // Pending object at X=0 blocks rendering (including scroll adjustment).
         if self.n_visible_objs != 0
             && ((lcdc & LCDC_OBJ_ENABLE) != 0 || self.cgb_hw)
