@@ -187,6 +187,14 @@ pub mod bindings {
             self.sys.load_rtc(data);
         }
 
+        /// Seed a cartridge clock from Unix time (seconds). Call before
+        /// loading `.rtc` data so saved clocks still take precedence.
+        pub fn set_host_time(&mut self, unix_seconds: f64) {
+            if unix_seconds >= 0.0 {
+                self.sys.set_host_time(unix_seconds as u64);
+            }
+        }
+
         /// Serialise the whole machine (empty when unsupported).
         pub fn save_state(&self) -> Vec<u8> {
             self.sys.save_state()
