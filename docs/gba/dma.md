@@ -1,7 +1,7 @@
 # GBA DMA — verified reference
 
 Sources: GBATEK (DMA section) and upstream mGBA's `src/gba/dma.c` and
-`include/mgba/internal/gba/dma.h` as a behavioural reference (not vendored).
+`include/mgba/internal/gba/dma.h` as a reference source (not vendored).
 These notes describe what the hardware does; `gba-core/src/dma.rs` and
 `Bus::run_dma` follow them.
 

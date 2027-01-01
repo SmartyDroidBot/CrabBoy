@@ -4,7 +4,7 @@
 //! handled by inspecting individual bits. Correctness-first.
 
 use super::arm::{adc, add, sbc, set_flags, shift_by_reg, shift_reg, sub};
-use super::{flag, Bus, Cpu};
+use super::{cond_holds, flag, Bus, Cpu};
 
 #[inline]
 fn rn(cpu: &Cpu, n: u32) -> u32 {
@@ -491,28 +491,4 @@ fn bl_lower(cpu: &mut Cpu, inst: u32) {
     cpu.set_reg(14, cpu.pc | 1);
     cpu.branch(target);
     cpu.add_cycles(3);
-}
-
-fn cond_holds(cpu: &Cpu, cond: u32) -> bool {
-    let n = cpu.cpsr & flag::N != 0;
-    let z = cpu.cpsr & flag::Z != 0;
-    let c = cpu.cpsr & flag::C != 0;
-    let v = cpu.cpsr & flag::V != 0;
-    match cond {
-        0x0 => z,
-        0x1 => !z,
-        0x2 => c,
-        0x3 => !c,
-        0x4 => n,
-        0x5 => !n,
-        0x6 => v,
-        0x7 => !v,
-        0x8 => c && !z,
-        0x9 => !c || z,
-        0xA => n == v,
-        0xB => n != v,
-        0xC => !z && n == v,
-        0xD => z || n != v,
-        _ => true,
-    }
 }

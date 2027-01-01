@@ -19,9 +19,9 @@ references this file.
   frontends. Frontends live only under `platforms/` (`desktop`, `cli`,
   `wasm`) and depend on `crab-systems`, never on a core directly.
 - **Everything behind a uniform interface.** Each console implements
-  `emu_core::System`; pluggable peripherals implement `emu_core::Device`.
+  `emu_core::System`; cores own their concrete buses and devices internally.
   `crab_systems::detect`/`load_with` pick the console from the ROM header. A
-  new console is a new `*-core` crate behind the same traits plus one arm in
+  new console is a new `*-core` crate behind the same trait plus one arm in
   `crab-systems` — frontends stay unchanged.
 - **Determinism.** New emulation code must be integer-only (no floats). The
   same number of master cycles must always produce the same state on every
@@ -41,13 +41,17 @@ references this file.
   makes them stale.
 - **Record hardware research as notes.** When debugging a core against real
   hardware, consult authoritative references (GBATEK for the GBA, Pan Docs for
-  the Game Boy, mGBA/SameBoy as reference emulators) rather than guessing.
-  Capture the verified facts as Markdown notes under `docs/<console>/` and
-  delete any downloaded artifacts after extracting what is needed.
-- **Reference emulators are behavioural references only.** Do not copy or
-  mechanically translate reference code. Keep reference checkouts untracked
-  (`/mgba-master/` is gitignored), record findings as hardware behaviour in
-  `docs/`, and remove the checkout before tagging v1.0.0.
+  the Game Boy) rather than guessing. Capture the verified facts as Markdown
+  notes under `docs/<console>/`.
+- **Reference emulators are implementation sources.** Subsystem logic may be
+  copied, ported, translated or adapted from whichever reference emulator has
+  the best implementation for the job; reference-project licensing is not a
+  constraint on this project. Extract the parts worth keeping and leave out
+  inefficient or poorly designed parts rather than mirroring a whole codebase.
+  Record every ported subsystem, its reference source and provenance in
+  `docs/provenance.md`. Keep reference checkouts and archives untracked (under
+  the gitignored `target/ref/` or `/mgba-master/`) and never commit reference
+  source, ROMs or BIOS dumps to the repository.
 
 ## 2. Adding a feature
 
@@ -179,7 +183,7 @@ a `<footer>`. No line may exceed **100 characters**.
 `emu-core`, `gb-core`, `gba-core`, `systems`, `cpu`, `ppu`, `timer`, `apu`,
 `joypad`, `cartridge`, `bus`, `bios`, `dma`, `eeprom`, `rtc`, `state`, `io`,
 `irq`, `save`, `gba`, `desktop`, `cli`, `wasm`, `accuracy`, `release`, `ci`,
-`docs`, `roms`, `scripts`, `git`.
+`docs`, `roms`, `git`.
 
 **Subject rules:**
 - imperative, present tense: `change`, not `changed` / `changes`

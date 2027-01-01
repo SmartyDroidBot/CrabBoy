@@ -1230,22 +1230,6 @@ impl Default for Ppu {
     }
 }
 
-impl emu_core::device::Device for Ppu {
-    fn kind(&self) -> &'static str {
-        "PPU"
-    }
-
-    fn reset(&mut self) {
-        *self = Ppu::new();
-    }
-
-    fn tick(&mut self, cycles: u32, bus: &mut dyn emu_core::bus::Bus) {
-        if let Some(gb) = bus.as_any_mut().downcast_mut::<crate::bus::Bus>() {
-            self.step(cycles, &mut gb.io, &mut gb.vram, &mut gb.oam);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

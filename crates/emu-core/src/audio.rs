@@ -15,12 +15,6 @@ impl AudioBuffer {
         }
     }
 
-    pub fn with_capacity(n: usize) -> Self {
-        AudioBuffer {
-            samples: Vec::with_capacity(n),
-        }
-    }
-
     pub fn push(&mut self, left: Sample, right: Sample) {
         self.samples.push(left);
         self.samples.push(right);
@@ -32,6 +26,16 @@ impl AudioBuffer {
 
     pub fn clear(&mut self) {
         self.samples.clear();
+    }
+
+    /// Drop the oldest samples so at most `max_samples` values remain.
+    /// Cores call this on drain to bound the backlog of a caller that never
+    /// consumes audio.
+    pub fn keep_newest(&mut self, max_samples: usize) {
+        if self.samples.len() > max_samples {
+            let excess = self.samples.len() - max_samples;
+            self.samples.drain(..excess);
+        }
     }
 }
 

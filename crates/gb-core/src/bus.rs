@@ -1,20 +1,13 @@
 //! Game Boy memory bus.
 //!
 //! Routes reads/writes across the full 16-bit address space and drives the
-//! clocked devices (timer, PPU). This type implements [`emu_core::Bus`] so it
-//! can be driven generically; the CPU executes against it as the concrete
+//! clocked devices (timer, PPU, APU). The CPU executes against the concrete
 //! `gb_core::bus::Bus`.
 
 use crate::cartridge::Cartridge;
 use crate::devices::joypad::Joypad;
 use crate::devices::ppu::Ppu;
 use crate::devices::timer::Timer;
-
-pub const INTERRUPT_VBLANK: u8 = 0x01;
-pub const INTERRUPT_LCD: u8 = 0x02;
-pub const INTERRUPT_TIMER: u8 = 0x04;
-pub const INTERRUPT_SERIAL: u8 = 0x08;
-pub const INTERRUPT_JOYPAD: u8 = 0x10;
 
 /// CGB boot-ROM default compatibility palette (combination index 0, used for
 /// monochrome games that are not in the boot ROM's title database):
@@ -598,36 +591,6 @@ impl Bus {
 
     pub fn frame(&self) -> &[u8] {
         &self.ppu.frame_buffer
-    }
-}
-
-impl emu_core::Addressable for Bus {
-    fn read(&self, addr: u32) -> u8 {
-        self.read(addr as u16)
-    }
-
-    fn write(&mut self, addr: u32, value: u8) {
-        self.write(addr as u16, value)
-    }
-}
-
-impl emu_core::Bus for Bus {
-    fn tick(&mut self, cycles: u32) {
-        self.step(cycles);
-    }
-
-    fn request_interrupt(&mut self, bit: u32) {
-        if bit < 5 {
-            self.io[0x0F] |= 1 << bit;
-        }
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
     }
 }
 

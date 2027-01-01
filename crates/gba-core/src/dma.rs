@@ -212,7 +212,7 @@ impl Dma {
         std::mem::take(&mut self.flags)
     }
 
-    pub(crate) fn save(&self, w: &mut crate::state::Writer) {
+    pub(crate) fn save(&self, w: &mut emu_core::state::Writer) {
         for ch in &self.chans {
             w.u32(ch.src);
             w.u32(ch.dst);
@@ -227,7 +227,7 @@ impl Dma {
         w.u16(self.flags);
     }
 
-    pub(crate) fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    pub(crate) fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         for ch in &mut self.chans {
             ch.src = r.u32()?;
             ch.dst = r.u32()?;

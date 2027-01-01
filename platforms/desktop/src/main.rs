@@ -136,12 +136,7 @@ const PALETTES: [(&str, Palette); 4] = [
     (
         "Original (grey-green)",
         Palette {
-            colors: [
-                [0xE0, 0xF8, 0xD0, 0xFF],
-                [0x88, 0xC0, 0x70, 0xFF],
-                [0x34, 0x68, 0x56, 0xFF],
-                [0x08, 0x18, 0x20, 0xFF],
-            ],
+            colors: emu_core::DMG_PALETTE,
         },
     ),
     (

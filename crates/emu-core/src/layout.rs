@@ -56,18 +56,21 @@ impl Layout {
     /// Every display of `system` in one frame. A single display is returned
     /// untouched (shades included); several are composed in colour over
     /// black, with monochrome frames mapped through `palette`.
-    pub fn compose(&self, system: &dyn System, palette: &[[u8; 4]]) -> Frame {
+    pub fn compose(&self, system: &dyn System, palette: &[[u8; 4]; 4]) -> Frame {
         if self.screens.len() <= 1 {
             return system.frame();
         }
         let mut out = Frame::new(self.width, self.height);
         let mut rgb = vec![0u8; self.width as usize * self.height as usize * 3];
         for (i, (s, &(ox, oy))) in self.screens.iter().zip(&self.origins).enumerate() {
-            let src = system.frame_at(i).to_rgb(palette);
-            let row = s.width as usize * 3;
+            let src = system.frame_at(i).to_rgba(palette);
             for y in 0..s.height as usize {
                 let at = ((oy as usize + y) * self.width as usize + ox as usize) * 3;
-                rgb[at..at + row].copy_from_slice(&src[y * row..(y + 1) * row]);
+                let src_row = y * s.width as usize * 4;
+                for x in 0..s.width as usize {
+                    rgb[at + x * 3..at + x * 3 + 3]
+                        .copy_from_slice(&src[src_row + x * 4..src_row + x * 4 + 3]);
+                }
             }
         }
         out.rgb = Some(rgb);

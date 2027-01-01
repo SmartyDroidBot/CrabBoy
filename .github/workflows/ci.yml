@@ -62,6 +62,10 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Check GBA diagnostics feature
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo check --locked -p crab-cli --features gba-trace --bin gba-diag
+
       - name: Fetch test suites
         run: cargo run --release --locked -p crab-cli --bin fetch_test_roms
 

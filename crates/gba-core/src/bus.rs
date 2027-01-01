@@ -17,8 +17,6 @@ use crate::io::Io;
 use crate::rtc::Rtc;
 use crate::timer::Timers;
 
-/// BIOS size (16 KB).
-pub const BIOS_SIZE: usize = 0x4000;
 /// EWRAM size (256 KB).
 pub const EWRAM_SIZE: usize = 0x40000;
 /// IWRAM size (32 KB).

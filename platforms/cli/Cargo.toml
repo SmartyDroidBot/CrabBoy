@@ -30,6 +30,7 @@ path = "src/bin/fetch_test_roms.rs"
 [[bin]]
 name = "gba-diag"
 path = "src/bin/gba_diag.rs"
+required-features = ["gba-trace"]
 
 [[bin]]
 name = "ctr-diag"
@@ -43,7 +44,7 @@ path = "src/bin/gba_disasm.rs"
 emu-core = { workspace = true }
 crab-systems = { workspace = true, features = ["std"] }
 gb-core = { workspace = true }
-gba-core = { workspace = true, features = ["trace"] }
+gba-core = { workspace = true }
 ctr-core = { workspace = true, features = ["trace"] }
 ctr-fs = { workspace = true }
 ctr-hle = { workspace = true }
@@ -61,3 +62,7 @@ toml = "1"
 ctr = ["crab-systems/ctr"]
 # Dev tool that rasterises assets/logo.svg into the icon files (pure Rust).
 logo-tools = ["dep:resvg", "dep:ico"]
+# Development-only GBA I/O and RAM tracing for `gba-diag`. Kept out of the
+# default feature set so the shipped `crab` and `accuracy` binaries do not
+# record trace logs.
+gba-trace = ["gba-core/trace"]

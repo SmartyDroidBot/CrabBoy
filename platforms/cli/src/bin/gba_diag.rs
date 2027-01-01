@@ -21,7 +21,8 @@
 //!   `--trace-io`           print every I/O register write while tracing
 //!   `--trace-ram`          print writes to the IRQ handler area of IWRAM and to VRAM
 
-use emu_core::{Button, System};
+use crab_cli::{parse_input_script, InputEvent};
+use emu_core::System;
 use gba_core::Gba;
 use std::time::Instant;
 
@@ -39,7 +40,7 @@ struct Options {
     dump_frame: Option<String>,
     dump_frame_at: Option<u64>,
     frame_hash: bool,
-    inputs: Vec<(u64, Button, bool)>,
+    inputs: Vec<InputEvent>,
     trace_io: bool,
     trace_ram: bool,
 }
@@ -52,50 +53,6 @@ fn usage() -> ! {
          [--trace-io] [--trace-ram]"
     );
     std::process::exit(2);
-}
-
-fn parse_button(name: &str) -> Option<Button> {
-    Some(match name.to_ascii_uppercase().as_str() {
-        "A" => Button::A,
-        "B" => Button::B,
-        "START" => Button::Start,
-        "SELECT" => Button::Select,
-        "UP" => Button::Up,
-        "DOWN" => Button::Down,
-        "LEFT" => Button::Left,
-        "RIGHT" => Button::Right,
-        "L" => Button::L,
-        "R" => Button::R,
-        _ => return None,
-    })
-}
-
-fn parse_inputs(spec: &str) -> Vec<(u64, Button, bool)> {
-    let mut out = Vec::new();
-    for item in spec.split(',').filter(|s| !s.is_empty()) {
-        let (name, frame) = match item.split_once('@') {
-            Some(p) => p,
-            None => {
-                eprintln!("bad input item {item:?}: expected NAME@FRAME");
-                usage();
-            }
-        };
-        let (name, pressed) = match name.strip_prefix('!') {
-            Some(n) => (n, false),
-            None => (name, true),
-        };
-        let Some(button) = parse_button(name) else {
-            eprintln!("unknown button {name:?}");
-            usage();
-        };
-        let Ok(frame) = frame.parse::<u64>() else {
-            eprintln!("bad frame number in {item:?}");
-            usage();
-        };
-        out.push((frame, button, pressed));
-    }
-    out.sort_by_key(|(f, _, _)| *f);
-    out
 }
 
 fn parse_args() -> Options {
@@ -143,7 +100,10 @@ fn parse_args() -> Options {
         } else if let Some(v) = a.strip_prefix("--dump-frame-at=") {
             o.dump_frame_at = v.parse().ok();
         } else if let Some(v) = a.strip_prefix("--input=") {
-            o.inputs = parse_inputs(v);
+            o.inputs = parse_input_script(v).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2);
+            });
         } else if a.starts_with("--") {
             eprintln!("unknown option {a}");
             usage();
@@ -167,91 +127,22 @@ fn parse_args() -> Options {
 /// FNV-1a over the RGB framebuffer.
 fn frame_hash(gba: &Gba) -> u32 {
     let frame = gba.frame();
-    let bytes = frame.rgb.as_deref().unwrap_or(&frame.shades);
-    let mut h: u32 = 0x811C_9DC5;
-    for &b in bytes {
-        h ^= b as u32;
-        h = h.wrapping_mul(0x0100_0193);
-    }
-    h
+    crab_cli::fnv1a32(frame.rgb.as_deref().unwrap_or(&frame.shades))
 }
 
 /// Write the framebuffer as a PNG (`.png` extension) or binary PPM (P6).
 fn dump_frame(gba: &Gba, path: &str) {
     let frame = gba.frame();
-    let Some(rgb) = frame.rgb else {
-        eprintln!("no RGB framebuffer to dump");
-        return;
-    };
+    let rgba = frame.to_rgba(&emu_core::DMG_PALETTE);
     let out = if path.ends_with(".png") {
-        encode_png(frame.width as u32, frame.height as u32, &rgb)
+        crab_cli::encode_png(frame.width as u32, frame.height as u32, &rgba)
     } else {
-        let mut out = format!("P6\n{} {}\n255\n", frame.width, frame.height).into_bytes();
-        out.extend_from_slice(&rgb);
-        out
+        crab_cli::encode_ppm(frame.width as u32, frame.height as u32, &rgba)
     };
     match std::fs::write(path, &out) {
         Ok(()) => println!("dumped frame to {path}"),
         Err(e) => eprintln!("failed to write {path}: {e}"),
     }
-}
-
-/// Minimal PNG encoder (8-bit RGB, no filtering, stored deflate blocks).
-fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for &b in data {
-            crc ^= b as u32;
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend_from_slice(data);
-        out.extend_from_slice(&body);
-        out.extend_from_slice(&crc32(&body).to_be_bytes());
-    }
-
-    let stride = width as usize * 3;
-    let mut raw = Vec::with_capacity(height as usize * (stride + 1));
-    for row in rgb.chunks(stride) {
-        raw.push(0); // filter type: none
-        raw.extend_from_slice(row);
-    }
-    // zlib stream: header, stored blocks of at most 65535 bytes, Adler-32.
-    let mut zlib = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        zlib.push((i + 1 == blocks.len()) as u8);
-        let len = block.len() as u16;
-        zlib.extend_from_slice(&len.to_le_bytes());
-        zlib.extend_from_slice(&(!len).to_le_bytes());
-        zlib.extend_from_slice(block);
-    }
-    let (mut a, mut b) = (1u32, 0u32);
-    for &byte in &raw {
-        a = (a + byte as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
-
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&width.to_be_bytes());
-    ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &zlib);
-    chunk(&mut out, b"IEND", &[]);
-    out
 }
 
 /// Write the preserved top of IWRAM (0x03007E00-0x03007FFF) to `path`.
@@ -518,12 +409,12 @@ fn main() {
         let frame = gba.frames();
         if frame > prev_frame {
             prev_frame = frame;
-            while next_input < o.inputs.len() && o.inputs[next_input].0 <= frame {
-                let (_, button, pressed) = o.inputs[next_input];
-                if pressed {
-                    gba.press(button);
+            while next_input < o.inputs.len() && o.inputs[next_input].frame <= frame {
+                let ev = o.inputs[next_input];
+                if ev.pressed {
+                    gba.press(ev.button);
                 } else {
-                    gba.release(button);
+                    gba.release(ev.button);
                 }
                 next_input += 1;
             }

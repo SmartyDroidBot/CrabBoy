@@ -49,17 +49,3 @@ impl Default for Joypad {
         Self::new()
     }
 }
-
-impl emu_core::device::Device for Joypad {
-    fn kind(&self) -> &'static str {
-        "Joypad"
-    }
-
-    fn reset(&mut self) {
-        *self = Joypad::new();
-    }
-
-    fn tick(&mut self, _cycles: u32, _bus: &mut dyn emu_core::bus::Bus) {
-        // Joypad has no clocked behaviour.
-    }
-}

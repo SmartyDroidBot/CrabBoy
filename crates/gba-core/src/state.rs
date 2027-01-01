@@ -9,107 +9,12 @@ use crate::cpu::CpuSave;
 use crate::gba::Gba;
 use crate::io::IoSave;
 use crate::save::SaveType;
+use emu_core::state::{Reader, Writer};
 
 /// Magic header identifying a CrabBoy GBA save state.
 pub const STATE_MAGIC: &[u8; 4] = b"CRGA";
 /// Current save-state format version.
 pub const STATE_VERSION: u32 = 7;
-
-/// Little-endian serialiser shared by the save-state writers.
-pub(crate) struct Writer {
-    pub(crate) buf: Vec<u8>,
-}
-
-impl Writer {
-    pub(crate) fn new() -> Self {
-        Writer { buf: Vec::new() }
-    }
-    pub(crate) fn u8(&mut self, v: u8) {
-        self.buf.push(v);
-    }
-    pub(crate) fn u16(&mut self, v: u16) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn u32(&mut self, v: u32) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn u64(&mut self, v: u64) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn bytes(&mut self, b: &[u8]) {
-        self.u32(b.len() as u32);
-        self.buf.extend_from_slice(b);
-    }
-    pub(crate) fn bool(&mut self, v: bool) {
-        self.u8(v as u8);
-    }
-}
-
-/// Bounds-checked reader matching [`Writer`].
-pub(crate) struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    pub(crate) fn new(data: &'a [u8]) -> Self {
-        Reader { data, pos: 0 }
-    }
-    pub(crate) fn u8(&mut self) -> Result<u8, String> {
-        let v = *self.data.get(self.pos).ok_or("unexpected end of state")?;
-        self.pos += 1;
-        Ok(v)
-    }
-    pub(crate) fn u16(&mut self) -> Result<u16, String> {
-        let b = self
-            .data
-            .get(self.pos..self.pos + 2)
-            .ok_or("unexpected end of state")?;
-        self.pos += 2;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-    pub(crate) fn u32(&mut self) -> Result<u32, String> {
-        let b = self
-            .data
-            .get(self.pos..self.pos + 4)
-            .ok_or("unexpected end of state")?;
-        self.pos += 4;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    pub(crate) fn u64(&mut self) -> Result<u64, String> {
-        let b = self
-            .data
-            .get(self.pos..self.pos + 8)
-            .ok_or("unexpected end of state")?;
-        self.pos += 8;
-        let mut arr = [0u8; 8];
-        arr.copy_from_slice(b);
-        Ok(u64::from_le_bytes(arr))
-    }
-    pub(crate) fn bool(&mut self) -> Result<bool, String> {
-        Ok(self.u8()? != 0)
-    }
-    /// Read exactly `N` raw bytes (no length prefix).
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
-        let b = self
-            .data
-            .get(self.pos..self.pos + N)
-            .ok_or("unexpected end of state")?;
-        self.pos += N;
-        let mut out = [0u8; N];
-        out.copy_from_slice(b);
-        Ok(out)
-    }
-    pub(crate) fn bytes(&mut self) -> Result<Vec<u8>, String> {
-        let len = self.u32()? as usize;
-        let b = self
-            .data
-            .get(self.pos..self.pos + len)
-            .ok_or("unexpected end of state")?;
-        self.pos += len;
-        Ok(b.to_vec())
-    }
-}
 
 fn save_type_to_u8(t: SaveType) -> u8 {
     match t {
@@ -221,7 +126,7 @@ fn load_cpu(r: &mut Reader, gba: &mut Gba) -> Result<(), String> {
 /// Serialize the whole machine.
 pub fn save_state(gba: &Gba) -> Vec<u8> {
     let mut w = Writer::new();
-    w.buf.extend_from_slice(STATE_MAGIC);
+    w.raw(STATE_MAGIC);
     w.u32(STATE_VERSION);
 
     save_cpu(&mut w, gba);
@@ -261,9 +166,8 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     gba.bus.timers.save(&mut w);
     gba.bus.dma.save(&mut w);
     gba.bus.apu.save(&mut w);
-    w.buf
-        .extend_from_slice(&gba.bus.save.eeprom.save_state_sm());
-    w.buf.extend_from_slice(&gba.bus.rtc.save_state());
+    w.raw(&gba.bus.save.eeprom.save_state_sm());
+    w.raw(&gba.bus.rtc.save_state());
     w.u8(gba.bus.gpio_data);
     w.u8(gba.bus.gpio_dir);
     w.bool(gba.bus.gpio_readable);
@@ -275,7 +179,7 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     w.u32(gba.ppu.bg3_ref_y as u32);
     w.u32(gba.last_unknown_swi.unwrap_or(u32::MAX));
 
-    w.buf
+    w.into_bytes()
 }
 
 /// Restore a machine from a serialized state. On any error the previous
@@ -293,11 +197,10 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
 
 fn load_state_inner(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
     let mut r = Reader::new(data);
-    let magic = data.get(0..4).ok_or("state too short")?;
-    if magic != STATE_MAGIC {
-        return Err(format!("bad magic: {:?}", magic));
+    let magic = r.take(4).map_err(|_| "state too short".to_string())?;
+    if magic != STATE_MAGIC.as_slice() {
+        return Err(format!("bad magic: {magic:?}"));
     }
-    r.pos = 4;
     let version = r.u32()?;
     if version != STATE_VERSION {
         return Err(format!("unsupported version {version}"));
@@ -382,9 +285,7 @@ fn load_state_inner(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
         n => Some(n),
     };
 
-    if r.pos != data.len() {
-        return Err("trailing bytes in state".to_string());
-    }
+    r.finish()?;
     Ok(())
 }
 

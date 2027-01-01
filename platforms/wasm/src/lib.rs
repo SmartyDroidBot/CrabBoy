@@ -156,7 +156,8 @@ pub mod bindings {
             self.rgba.len()
         }
 
-        /// A copy of the RGBA framebuffer.
+        /// A copy of the RGBA framebuffer, used by the Node smoke test and
+        /// frame-dump paths.
         pub fn frame_rgba(&self) -> Vec<u8> {
             self.rgba.clone()
         }

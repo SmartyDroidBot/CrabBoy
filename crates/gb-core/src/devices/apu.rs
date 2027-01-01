@@ -6,8 +6,6 @@
 //! the frontend via [`Gb::take_audio`].
 
 use emu_core::audio::AudioBuffer;
-use emu_core::bus::Bus;
-use emu_core::device::Device;
 
 const DUTY: [[u8; 8]; 4] = [
     [0, 0, 0, 0, 0, 0, 0, 1], // 12.5%
@@ -612,25 +610,6 @@ impl Apu {
 impl Default for Apu {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Device for Apu {
-    fn kind(&self) -> &'static str {
-        "APU"
-    }
-
-    fn reset(&mut self) {
-        *self = Apu::new();
-    }
-
-    fn tick(&mut self, cycles: u32, bus: &mut dyn Bus) {
-        if let Some(gb) = bus.as_any_mut().downcast_mut::<crate::bus::Bus>() {
-            let io = &mut gb.io;
-            let mut wave_ram = [0u8; 16];
-            wave_ram.copy_from_slice(&io[0x30..0x40]);
-            self.step(cycles, io, &wave_ram);
-        }
     }
 }
 

@@ -38,26 +38,37 @@ pub mod flag {
 pub mod field {
     /// Condition-code flags (bits 31..28).
     pub const FLAGS: u32 = 0xF000_0000;
-    /// Interrupt-disable + mode bits that `MSR` with the `fc` mask may write.
-    pub const CONTROL: u32 = 0x0000_00FF;
 }
 
 /// All instruction addresses are 32-bit; there is no high-VRAM vector.
-pub const VECTOR_UND: u32 = 0x0000_0004;
 pub const VECTOR_SWI: u32 = 0x0000_0008;
-pub const VECTOR_ABT_PREFETCH: u32 = 0x0000_000C;
-pub const VECTOR_ABT_DATA: u32 = 0x0000_0010;
 pub const VECTOR_IRQ: u32 = 0x0000_0018;
 pub const VECTOR_FIQ: u32 = 0x0000_001C;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MemAccess {
-    ReadByte,
-    ReadHalf,
-    ReadWord,
-    WriteByte,
-    WriteHalf,
-    WriteWord,
+/// Evaluate an ARM/Thumb condition code against the CPSR flags.
+#[inline]
+pub(crate) fn cond_holds(cpu: &Cpu, cond: u32) -> bool {
+    let n = cpu.cpsr & flag::N != 0;
+    let z = cpu.cpsr & flag::Z != 0;
+    let c = cpu.cpsr & flag::C != 0;
+    let v = cpu.cpsr & flag::V != 0;
+    match cond {
+        0x0 => z,            // EQ
+        0x1 => !z,           // NE
+        0x2 => c,            // CS
+        0x3 => !c,           // CC
+        0x4 => n,            // MI
+        0x5 => !n,           // PL
+        0x6 => v,            // VS
+        0x7 => !v,           // VC
+        0x8 => c && !z,      // HI
+        0x9 => !c || z,      // LS
+        0xA => n == v,       // GE
+        0xB => n != v,       // LT
+        0xC => !z && n == v, // GT
+        0xD => z || n != v,  // LE
+        _ => true,           // AL
+    }
 }
 
 /// Memory interface the CPU decoders use. Implementations own the address
@@ -236,12 +247,6 @@ impl Cpu {
         }
     }
 
-    /// Direct read of r15 (actual address, not +8/+4), used by the decoders.
-    #[inline]
-    pub fn raw_pc(&self) -> u32 {
-        self.pc
-    }
-
     /// Branch: clear the bottom bits according to mode, and clear the T flag
     /// (the caller handles setting it for `BX`).
     #[inline]
@@ -389,11 +394,6 @@ impl Cpu {
         self.take_exception(VECTOR_IRQ, mode::IRQ, lr_value, false);
     }
 
-    /// FIQ exception.
-    pub fn fiq(&mut self, lr_value: u32) {
-        self.take_exception(VECTOR_FIQ, mode::FIQ, lr_value, true);
-    }
-
     /// Direct register write used by exception return paths (MRS/MSR/LDM^).
     pub fn set_spsr(&mut self, mode: u32, value: u32) {
         self.spsr[bank_index(mode)] = value;
@@ -432,11 +432,6 @@ impl Cpu {
     /// Whether IRQ is masked.
     pub fn irq_masked(&self) -> bool {
         self.cpsr & flag::I != 0
-    }
-
-    /// Whether FIQ is masked.
-    pub fn fiq_masked(&self) -> bool {
-        self.cpsr & flag::F != 0
     }
 
     pub fn in_thumb(&self) -> bool {
