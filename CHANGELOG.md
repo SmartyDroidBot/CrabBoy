@@ -26,6 +26,8 @@ All notable changes to this project are documented here. The format follows
   scale to whole multiples (persisted in settings).
 - Desktop frame advance: while paused, F10 or View -> Frame Advance runs
   exactly one frame and repaints.
+- CLI save-state flags: `crab run --state-load PATH` restores a state before
+  the run and `--state-save PATH` writes one after it.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write

@@ -23,6 +23,8 @@ options for run:
   --wav PATH        write all audio produced as a 16-bit stereo WAV
   --hash            print the FNV-1a-32 hash of the final RGBA frame
   --sav PATH        battery save to load before and write after the run
+  --state-load PATH load a save state before the run
+  --state-save PATH write a save state after the run
   --cheat CODE      add a cheat code (Game Boy: 8-digit GameShark, repeatable)
   --bios PATH       GBA BIOS image (16 KB); default is high-level emulation
   --cold            with --bios, run the cold-boot logo intro";
@@ -41,6 +43,8 @@ struct RunArgs {
     wav: Option<String>,
     hash: bool,
     sav: Option<String>,
+    state_load: Option<String>,
+    state_save: Option<String>,
     cheats: Vec<String>,
     bios: Option<String>,
     cold: bool,
@@ -56,6 +60,8 @@ fn parse_run_args(args: &[String]) -> RunArgs {
         wav: None,
         hash: false,
         sav: None,
+        state_load: None,
+        state_save: None,
         cheats: Vec::new(),
         bios: None,
         cold: false,
@@ -87,6 +93,8 @@ fn parse_run_args(args: &[String]) -> RunArgs {
             "--wav" => out.wav = Some(value(a, &mut it)),
             "--hash" => out.hash = true,
             "--sav" => out.sav = Some(value(a, &mut it)),
+            "--state-load" => out.state_load = Some(value(a, &mut it)),
+            "--state-save" => out.state_save = Some(value(a, &mut it)),
             "--cheat" => out.cheats.push(value(a, &mut it)),
             "--bios" => out.bios = Some(value(a, &mut it)),
             "--cold" => out.cold = true,
@@ -160,6 +168,12 @@ fn cmd_run(args: RunArgs) {
             Err(e) => fail(format!("read {sav}: {e}")),
         }
     }
+    if let Some(path) = &args.state_load {
+        let data = std::fs::read(path).unwrap_or_else(|e| fail(format!("read {path}: {e}")));
+        if let Err(e) = system.load_state(&data) {
+            fail(format!("load state {path}: {e}"));
+        }
+    }
     let dump_at = args.dump_frame.unwrap_or(args.frames);
     let mut audio: Vec<f32> = Vec::new();
     let mut audio_rate = system.audio_rate();
@@ -227,6 +241,14 @@ fn cmd_run(args: RunArgs) {
             audio.len() / 2,
             audio.len() as f64 / 2.0 / rate as f64
         );
+    }
+    if let Some(path) = &args.state_save {
+        let data = system.save_state();
+        if data.is_empty() {
+            fail(format!("save state not supported for {}", system.name()));
+        }
+        std::fs::write(path, &data).unwrap_or_else(|e| fail(format!("write {path}: {e}")));
+        println!("wrote {} bytes of save state to {path}", data.len());
     }
     if let Some(sav) = &args.sav {
         if system.battery_backed() {
