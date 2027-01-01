@@ -60,7 +60,13 @@ All notable changes to this project are documented here. The format follows
   boundary into early mode 0. Added tile-fetch register sampling for LCDC
   map/tile-select, SCX and SCY, including mixed bitplanes and the CGB fetcher
   phase offset.
-- Accuracy baseline is now **139/313** (28 improvements, 0 regressions):
+- Corrected MBC1/MBC1M bank switching and multicart wiring detection, MBC2
+  bank-zero translation and command address decoding, CGB boot register/IO
+  values, DMG-compatibility CGB IO masking, joypad select readback and the
+  CGB line-144 mode-2 STAT interrupt timing. All mooneye emulator-only and
+  misc tests now pass (except documented model skips), and three additional
+  CGB Mealybug variants pass.
+- Accuracy baseline is now **154/313** (43 improvements, 0 regressions):
   dmg-acid2 and cgb-acid2 pass, mooneye PPU acceptance is 12/12 including
   `intr_2_mode0_timing_sprites` and `lcdon_write_timing-GS`, and Mealybug
   passes BGP/OBP0 changes, SCY change, LCDC BG-map/tile-select changes and

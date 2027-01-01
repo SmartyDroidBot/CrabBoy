@@ -69,15 +69,18 @@ Done so far:
       sampling for LCDC map/tile-select, SCX and SCY: Mealybug passes
       BGP/OBP0 changes, SCY change, BG-map and tile-select changes and SCX
       high-bit tests on DMG and CGB; m2_win_en_toggle and m3_scx_low_3_bits
-      pass on both models. Accuracy baseline 139/313.
+      pass on both models.
+- [x] MBC1/MBC1M, MBC2, CGB boot IO/registers and line-144 STAT timing:
+      mooneye emulator-only 28/28 and mooneye misc 5/5 non-skipped pass;
+      accuracy baseline 154/313.
 
 Still open:
 
-- [ ] Remaining mid-scanline register effects: SCY/tile-data fetch mixing,
-      LCDC tile/map/OBJ-enable changes, window WX/WY races and sprite palette
-      timing (Mealybug).
-- [ ] mooneye `lcdon_write_timing-GS` and `intr_2_mode0_timing_sprites`.
+- [ ] Full Mealybug window/fetcher pipeline: window WX/WY races, enable/
+      re-enable quirks, window map/tile-select mixing and OBJ enable/size
+      fetch-time timing.
 - [ ] Same-suite PPU and the remaining v0.4.0 gate items before tagging.
+- [ ] v0.5.0+ (APU, remaining cartridges, GBA scheduler/PPU/APU/BIOS).
 
 ## Accuracy suites required for v1.0.0
 
