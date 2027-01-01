@@ -19,8 +19,8 @@ pub const INTERRUPT_JOYPAD: u8 = 0x10;
 /// CGB boot-ROM default compatibility palette (combination index 0, used for
 /// monochrome games that are not in the boot ROM's title database):
 /// OBJ palettes 0 and 1 = palette 4, BG palette 0 = palette 29.
-const BOOT_PAL_OBJ: [u8; 8] = [0x7F, 0xFF, 0x1F, 0x42, 0xF2, 0x1C, 0x00, 0x00];
-const BOOT_PAL_BG: [u8; 8] = [0x7F, 0xFF, 0xEF, 0x1B, 0x80, 0x61, 0x00, 0x00];
+const BOOT_PAL_OBJ: [u8; 8] = [0xFF, 0x7F, 0x1F, 0x42, 0xF2, 0x1C, 0x00, 0x00];
+const BOOT_PAL_BG: [u8; 8] = [0xFF, 0x7F, 0xEF, 0x1B, 0x80, 0x61, 0x00, 0x00];
 
 /// `dma_next` value for the cycle between the DMA register write and the
 /// first byte.
@@ -132,14 +132,26 @@ impl Bus {
             hdma_dst: 0,
             hdma_done_this_hblank: false,
         };
+        // Only a CGB cartridge on CGB hardware gets CGB colour rendering; a
+        // DMG cartridge on CGB hardware runs in DMG compatibility mode.
+        bus.ppu.cgb = is_cgb && bus.cart.cgb_flag != 0;
         bus.boot_state();
-        bus.ppu.cgb = is_cgb;
-        // Simulate the CGB boot ROM's default palette upload for monochrome
-        // games (BG palette 0 / OBJ palettes 0–1); harmless for CGB carts too,
-        // which overwrite them.
-        for p in 0..8 {
-            bus.ppu.bg_pal[p * 8..p * 8 + 8].copy_from_slice(&BOOT_PAL_BG);
-            bus.ppu.obj_pal[p * 8..p * 8 + 8].copy_from_slice(&BOOT_PAL_OBJ);
+        if bus.ppu.cgb {
+            // The CGB boot ROM clears palette RAM to white before handing
+            // over to a colour cartridge.
+            for p in 0..32 {
+                bus.ppu.bg_pal[p * 2] = 0xFF;
+                bus.ppu.bg_pal[p * 2 + 1] = 0x7F;
+                bus.ppu.obj_pal[p * 2] = 0xFF;
+                bus.ppu.obj_pal[p * 2 + 1] = 0x7F;
+            }
+        } else {
+            // Simulate the CGB boot ROM's default palette upload for
+            // monochrome games (and the DMG frontend colourisation).
+            for p in 0..8 {
+                bus.ppu.bg_pal[p * 8..p * 8 + 8].copy_from_slice(&BOOT_PAL_BG);
+                bus.ppu.obj_pal[p * 8..p * 8 + 8].copy_from_slice(&BOOT_PAL_OBJ);
+            }
         }
         bus
     }
@@ -168,14 +180,42 @@ impl Bus {
             let io = &mut self.io;
             self.apu.write(reg, value, io);
         }
-        // The LCD is at the start of line 0 (mooneye's boot_hwio reads STAT
-        // in mode 0 of line 9 and then LY = 10 about 200 cycles later).
-        self.ppu.ly = 0;
-        self.ppu.mode = 2;
-        self.ppu.prev_mode = 2;
-        self.ppu.dot = 0;
-        self.io[0x41] = 0x02;
-        self.io[0x44] = 0;
+        // The LCD is at the start of mode 2 on line 0.
+        self.ppu.boot_start(&mut self.io);
+        self.init_post_boot_vram();
+    }
+
+    /// Reproduce what the boot ROM leaves in VRAM: the decompressed Nintendo
+    /// logo (tiles 1..24), the registered-trademark tile at tile 25, and on
+    /// DMG the tile map entries left by the boot logo scroll. Software such
+    /// as the Mealybug PPU tests relies on tile 25 being present.
+    fn init_post_boot_vram(&mut self) {
+        for i in 0..0x30 {
+            let byte = self.cart.rom.get(0x104 + i).copied().unwrap_or(0);
+            let mut out0 =
+                (byte & 0x80) | ((byte & 0x40) >> 1) | ((byte & 0x20) >> 2) | ((byte & 0x10) >> 3);
+            out0 |= out0 >> 1;
+            let mut out1 =
+                ((byte & 0x08) << 3) | ((byte & 0x04) << 2) | ((byte & 0x02) << 1) | (byte & 0x01);
+            out1 |= out1 << 1;
+            let o = 0x10 + i * 8;
+            self.vram[o] = out0;
+            self.vram[o + 2] = out0;
+            self.vram[o + 4] = out1;
+            self.vram[o + 6] = out1;
+        }
+        const TRADEMARK: [u8; 8] = [0x3C, 0x42, 0xB9, 0xA5, 0xB9, 0xA5, 0x42, 0x3C];
+        for (i, &b) in TRADEMARK.iter().enumerate() {
+            self.vram[0x190 + i * 2] = b;
+            self.vram[0x191 + i * 2] = 0;
+        }
+        if !self.is_cgb {
+            for i in 0..12 {
+                self.vram[0x1904 + i] = (i + 1) as u8;
+                self.vram[0x1924 + i] = (i + 13) as u8;
+            }
+            self.vram[0x1910] = 0x19;
+        }
     }
 
     pub fn dma_active(&self) -> bool {
@@ -238,12 +278,14 @@ impl Bus {
         }
         match addr {
             0x0000..=0x7FFF => self.cart.read(addr),
+            0x8000..=0x9FFF if self.ppu.vram_locked() => 0xFF,
             0x8000..=0x9FFF => self.vram[self.vram_offset(addr)],
             0xA000..=0xBFFF => self.cart.read_ram(addr),
             0xC000..=0xDFFF => self.wram[self.wram_offset(addr)],
             0xE000..=0xFDFF => self.wram[self.wram_offset(addr)],
-            // OAM is inaccessible while the DMA engine writes it.
-            0xFE00..=0xFE9F if self.oam_blocked() => 0xFF,
+            // OAM is inaccessible in modes 2/3 and while the DMA engine
+            // writes it.
+            0xFE00..=0xFE9F if self.oam_blocked() || self.ppu.oam_locked() => 0xFF,
             0xFE00..=0xFE9F => self.oam[(addr - 0xFE00) as usize],
             0xFEA0..=0xFEFF => 0x00,
             0xFF00 => self.joypad.read(self.io[0x00]) | 0xC0,
@@ -275,8 +317,10 @@ impl Bus {
         match addr {
             0x0000..=0x7FFF => self.cart.write(addr, value),
             0x8000..=0x9FFF => {
-                let off = self.vram_offset(addr);
-                self.vram[off] = value;
+                if !self.ppu.vram_locked() {
+                    let off = self.vram_offset(addr);
+                    self.vram[off] = value;
+                }
             }
             0xA000..=0xBFFF => self.cart.write_ram(addr, value),
             0xC000..=0xDFFF => {
@@ -287,7 +331,7 @@ impl Bus {
                 let off = self.wram_offset(addr);
                 self.wram[off] = value;
             }
-            0xFE00..=0xFE9F if self.dma_active() => {}
+            0xFE00..=0xFE9F if self.dma_active() || self.ppu.oam_locked() => {}
             0xFE00..=0xFE9F => self.oam[(addr - 0xFE00) as usize] = value,
             0xFEA0..=0xFEFF => {}
             0xFF00 => self.io[0x00] = value | 0xC0,

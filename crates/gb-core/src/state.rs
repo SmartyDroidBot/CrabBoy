@@ -10,14 +10,14 @@ use crate::cartridge::{Cartridge, MbcType};
 use crate::cpu::Cpu;
 use crate::devices::apu::{Apu, Envelope, Noise, Square, Wave};
 use crate::devices::joypad::Joypad;
-use crate::devices::ppu::{Ppu, Sprite, SCREEN_H, SCREEN_W};
+use crate::devices::ppu::{Ppu, RowPixel, Sprite, SCREEN_H, SCREEN_W};
 use crate::devices::timer::Timer;
 use emu_core::audio::AudioBuffer;
 
 /// Magic header identifying a CrabBoy save state.
 pub const STATE_MAGIC: &[u8; 4] = b"CBSV";
 /// Current save-state format version.
-pub const STATE_VERSION: u32 = 3;
+pub const STATE_VERSION: u32 = 5;
 
 /// Encode a cartridge's MBC type as a single byte.
 fn mbc_to_u8(mbc: MbcType) -> u8 {
@@ -213,27 +213,53 @@ fn save_cartridge(w: &mut Writer, c: &Cartridge) {
 }
 
 fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
+    let title = r.str()?;
+    let mbc = mbc_from_u8(r.u8()?)?;
+    let cgb_flag = r.u8()?;
+    let rom = r.bytes()?;
+    let ram = r.bytes()?;
+    let num_rom_banks = r.u32()? as usize;
+    let num_ram_banks = r.u32()? as usize;
+    let rom_bank = r.u32()? as usize;
+    let ram_bank = r.u32()? as usize;
+    let bank_mode = r.bool()?;
+    let ram_enabled = r.bool()?;
+    let has_battery = r.bool()?;
+    let has_rtc = r.bool()?;
+    let rtc_selected = r.bool()?;
+    let rtc_register = r.u8()?;
+    let rtc = r.fixed()?;
+    let rtc_latched = r.fixed()?;
+    let rtc_latch = r.u8()?;
+    let rtc_cycles = r.u32()?;
+    let sram_dirty = r.bool()?;
+    if rom.len() < 0x150 {
+        return Err("save state cartridge ROM is too short".to_string());
+    }
+    if num_rom_banks == 0 {
+        return Err("save state has zero ROM banks".to_string());
+    }
     Ok(Cartridge {
-        title: r.str()?,
-        mbc: mbc_from_u8(r.u8()?)?,
-        cgb_flag: r.u8()?,
-        rom: r.bytes()?,
-        ram: r.bytes()?,
-        num_rom_banks: r.u32()? as usize,
-        num_ram_banks: r.u32()? as usize,
-        rom_bank: r.u32()? as usize,
-        ram_bank: r.u32()? as usize,
-        bank_mode: r.bool()?,
-        ram_enabled: r.bool()?,
-        has_battery: r.bool()?,
-        has_rtc: r.bool()?,
-        rtc_selected: r.bool()?,
-        rtc_register: r.u8()?,
-        rtc: r.fixed()?,
-        rtc_latched: r.fixed()?,
-        rtc_latch: r.u8()?,
-        rtc_cycles: r.u32()?,
-        sram_dirty: r.bool()?,
+        title,
+        mbc,
+        cgb_flag,
+        rom,
+        ram,
+        num_rom_banks,
+        num_ram_banks,
+        rom_bank,
+        ram_bank,
+        bank_mode,
+        ram_enabled,
+        has_battery,
+        has_rtc,
+        rtc_selected,
+        rtc_register,
+        rtc,
+        rtc_latched,
+        rtc_latch,
+        rtc_cycles,
+        sram_dirty,
     })
 }
 
@@ -259,9 +285,10 @@ fn save_ppu(w: &mut Writer, p: &Ppu) {
     w.u8(p.ly);
     w.u8(p.mode);
     w.u32(p.dot);
-    w.u32(p.mode3_cycles);
-    w.u8(p.prev_mode);
-    w.bool(p.prev_coinc);
+    w.u32(p.mode_len);
+    w.u32(p.mode3_x0 as u32);
+    w.u8(p.scx_low);
+    w.u32(p.rendered_x as u32);
     for s in &p.line_sprites {
         save_sprite(w, s);
     }
@@ -271,40 +298,124 @@ fn save_ppu(w: &mut Writer, p: &Ppu) {
     w.bool(p.cgb);
     w.raw(&p.bg_pal);
     w.raw(&p.obj_pal);
+    w.bool(p.win_wy_triggered);
+    w.bool(p.win_wx_triggered);
+    w.u32(p.win_current_wy as u32);
+    w.u32(p.win_current_wx as u32);
+    w.u32(p.last_y as u32);
+    w.u32(p.last_x as u32);
+    w.u8(p.shadow_lcdc);
+    w.u8(p.shadow_stat);
+    w.u8(p.shadow_lyc);
+    w.u8(p.shadow_wy);
+    w.u8(p.shadow_wx);
+    w.u8(p.shadow_scx);
+    w.u8(p.pending_stat_mode);
+    w.u8(p.stat_delay);
+    w.bool(p.first_line);
 }
 
 fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
     let ly = r.u8()?;
     let mode = r.u8()?;
     let dot = r.u32()?;
-    let m3 = r.u32()?;
-    let pm = r.u8()?;
-    let pcs = r.bool()?;
-    let mut line_sprites = [Sprite {
-        x: 0,
-        y: 0,
-        tile: 0,
-        attr: 0,
-        height: 8,
-    }; 10];
+    let mode_len = r.u32()?;
+    let mode3_x0 = r.u32()? as i32;
+    let scx_low = r.u8()?;
+    let rendered_x = r.u32()? as i32;
+    let mut line_sprites = [Sprite::default(); 10];
     for s in line_sprites.iter_mut() {
         *s = load_sprite(r)?;
     }
+    let line_sprite_count = r.u32()? as usize;
+    let vblank_interrupts = r.u64()?;
+    let frame_buffer = r.fixed()?;
+    let cgb = r.bool()?;
+    let bg_pal = r.fixed()?;
+    let obj_pal = r.fixed()?;
+    let win_wy_triggered = r.bool()?;
+    let win_wx_triggered = r.bool()?;
+    let win_current_wy = r.u32()? as i32;
+    let win_current_wx = r.u32()? as i32;
+    let last_y = r.u32()? as i32;
+    let last_x = r.u32()? as i32;
+    let shadow_lcdc = r.u8()?;
+    let shadow_stat = r.u8()?;
+    let shadow_lyc = r.u8()?;
+    let shadow_wy = r.u8()?;
+    let shadow_wx = r.u8()?;
+    let shadow_scx = r.u8()?;
+    let pending_stat_mode = r.u8()?;
+    let stat_delay = r.u8()?;
+    let first_line = r.bool()?;
+
+    if line_sprite_count > line_sprites.len() {
+        return Err("save state has more than 10 scanline sprites".to_string());
+    }
+    if ly > 154 {
+        return Err(format!("save state has invalid LY {ly}"));
+    }
+    if mode > 3 {
+        return Err(format!("save state has invalid PPU mode {mode}"));
+    }
+    if mode_len > 456 {
+        return Err(format!("save state has invalid mode length {mode_len}"));
+    }
+    if mode_len == 0 {
+        if dot != 0 {
+            return Err(format!("save state has invalid PPU dot {dot}"));
+        }
+    } else if dot >= mode_len {
+        return Err(format!(
+            "save state has invalid PPU dot {dot} for mode length {mode_len}"
+        ));
+    }
+    if !(-7..=0).contains(&mode3_x0) || scx_low > 7 || !(0..=SCREEN_W as i32).contains(&rendered_x)
+    {
+        return Err("save state has invalid mode-3 position".to_string());
+    }
+    if mode == 3 && mode_len != 172 + 6 * line_sprite_count as u32 + (-mode3_x0) as u32 {
+        return Err("save state has inconsistent mode-3 length".to_string());
+    }
+    if !(0..=154).contains(&last_y) || !(0..=SCREEN_W as i32).contains(&last_x) {
+        return Err("save state has invalid window span position".to_string());
+    }
+    if pending_stat_mode != 0xFF && pending_stat_mode > 3 || stat_delay > 4 {
+        return Err("save state has invalid pending STAT update".to_string());
+    }
+
     Ok(Ppu {
         ly,
         mode,
         dot,
-        mode3_cycles: m3,
-        prev_mode: pm,
-        prev_coinc: pcs,
+        mode_len,
+        mode3_x0,
+        scx_low,
+        rendered_x,
         line_sprites,
-        line_sprite_count: r.u32()? as usize,
-        vblank_interrupts: r.u64()?,
-        frame_buffer: r.fixed()?,
-        cgb: r.bool()?,
-        bg_pal: r.fixed()?,
-        obj_pal: r.fixed()?,
+        line_sprite_count,
+        vblank_interrupts,
+        frame_buffer,
+        cgb,
+        bg_pal,
+        obj_pal,
         rgb_buffer: vec![0; SCREEN_W * SCREEN_H * 3],
+        row: [RowPixel::default(); SCREEN_W],
+        win_wy_triggered,
+        win_wx_triggered,
+        win_current_wy,
+        win_current_wx,
+        last_y,
+        last_x,
+        shadow_lcdc,
+        shadow_stat,
+        shadow_lyc,
+        shadow_wy,
+        shadow_wx,
+        shadow_scx,
+        pending_stat_mode,
+        stat_delay,
+        first_line,
     })
 }
 
@@ -338,11 +449,18 @@ fn save_envelope(w: &mut Writer, e: &Envelope) {
 }
 
 fn load_envelope(r: &mut Reader) -> Result<Envelope, String> {
+    let volume = r.u8()?;
+    let up = r.bool()?;
+    let period = r.u8()?;
+    let timer = r.u8()?;
+    if volume > 15 || period > 7 || timer > 7 {
+        return Err("save state has invalid APU envelope".to_string());
+    }
     Ok(Envelope {
-        volume: r.u8()?,
-        up: r.bool()?,
-        period: r.u8()?,
-        timer: r.u8()?,
+        volume,
+        up,
+        period,
+        timer,
     })
 }
 
@@ -363,20 +481,42 @@ fn save_square(w: &mut Writer, s: &Square) {
 }
 
 fn load_square(r: &mut Reader) -> Result<Square, String> {
+    let duty = r.u8()?;
+    let freq_timer = r.u32()?;
+    let freq = r.u16()?;
+    let phase = r.u8()?;
+    let length = r.u16()?;
+    let length_enable = r.bool()?;
+    let env = load_envelope(r)?;
+    let sweep_period = r.u8()?;
+    let sweep_negate = r.bool()?;
+    let sweep_shift = r.u8()?;
+    let sweep_timer = r.u8()?;
+    let sweep_enabled = r.bool()?;
+    let on = r.bool()?;
+    if duty > 3
+        || phase > 7
+        || freq > 0x7FF
+        || sweep_period > 7
+        || sweep_shift > 7
+        || sweep_timer > 8
+    {
+        return Err("save state has invalid square channel state".to_string());
+    }
     Ok(Square {
-        duty: r.u8()?,
-        freq_timer: r.u32()?,
-        freq: r.u16()?,
-        phase: r.u8()?,
-        length: r.u16()?,
-        length_enable: r.bool()?,
-        env: load_envelope(r)?,
-        sweep_period: r.u8()?,
-        sweep_negate: r.bool()?,
-        sweep_shift: r.u8()?,
-        sweep_timer: r.u8()?,
-        sweep_enabled: r.bool()?,
-        on: r.bool()?,
+        duty,
+        freq_timer,
+        freq,
+        phase,
+        length,
+        length_enable,
+        env,
+        sweep_period,
+        sweep_negate,
+        sweep_shift,
+        sweep_timer,
+        sweep_enabled,
+        on,
     })
 }
 
@@ -392,15 +532,26 @@ fn save_wave(w: &mut Writer, s: &Wave) {
 }
 
 fn load_wave(r: &mut Reader) -> Result<Wave, String> {
+    let freq_timer = r.u32()?;
+    let freq = r.u16()?;
+    let phase = r.u8()?;
+    let length = r.u16()?;
+    let length_enable = r.bool()?;
+    let volume_shift = r.u8()?;
+    let dac_on = r.bool()?;
+    let on = r.bool()?;
+    if freq > 0x7FF || phase > 31 || volume_shift > 3 {
+        return Err("save state has invalid wave channel state".to_string());
+    }
     Ok(Wave {
-        freq_timer: r.u32()?,
-        freq: r.u16()?,
-        phase: r.u8()?,
-        length: r.u16()?,
-        length_enable: r.bool()?,
-        volume_shift: r.u8()?,
-        dac_on: r.bool()?,
-        on: r.bool()?,
+        freq_timer,
+        freq,
+        phase,
+        length,
+        length_enable,
+        volume_shift,
+        dac_on,
+        on,
     })
 }
 
@@ -417,16 +568,28 @@ fn save_noise(w: &mut Writer, s: &Noise) {
 }
 
 fn load_noise(r: &mut Reader) -> Result<Noise, String> {
+    let freq_timer = r.u32()?;
+    let divisor = r.u8()?;
+    let shift = r.u8()?;
+    let width = r.bool()?;
+    let lfsr = r.u16()?;
+    let length = r.u16()?;
+    let length_enable = r.bool()?;
+    let env = load_envelope(r)?;
+    let on = r.bool()?;
+    if divisor > 15 || shift > 7 || lfsr > 0x7FFF {
+        return Err("save state has invalid noise channel state".to_string());
+    }
     Ok(Noise {
-        freq_timer: r.u32()?,
-        divisor: r.u8()?,
-        shift: r.u8()?,
-        width: r.bool()?,
-        lfsr: r.u16()?,
-        length: r.u16()?,
-        length_enable: r.bool()?,
-        env: load_envelope(r)?,
-        on: r.bool()?,
+        freq_timer,
+        divisor,
+        shift,
+        width,
+        lfsr,
+        length,
+        length_enable,
+        env,
+        on,
     })
 }
 
@@ -444,16 +607,27 @@ fn save_apu(w: &mut Writer, a: &Apu) {
 fn load_apu(r: &mut Reader) -> Result<Apu, String> {
     // The audio buffer is deliberately not serialized; a fresh empty buffer is
     // installed on load so stale audio never leaks into the restored stream.
+    let power = r.bool()?;
+    let cycle_accum = r.u32()?;
+    let frame_accum = r.u32()?;
+    let frame_step_n = r.u32()?;
+    let ch1 = load_square(r)?;
+    let ch2 = load_square(r)?;
+    let ch3 = load_wave(r)?;
+    let ch4 = load_noise(r)?;
+    if cycle_accum >= 512 || frame_accum >= 8192 || frame_step_n > 7 {
+        return Err("save state has invalid APU timing state".to_string());
+    }
     Ok(Apu {
         buffer: AudioBuffer::new(),
-        power: r.bool()?,
-        cycle_accum: r.u32()?,
-        frame_accum: r.u32()?,
-        frame_step_n: r.u32()?,
-        ch1: load_square(r)?,
-        ch2: load_square(r)?,
-        ch3: load_wave(r)?,
-        ch4: load_noise(r)?,
+        power,
+        cycle_accum,
+        frame_accum,
+        frame_step_n,
+        ch1,
+        ch2,
+        ch3,
+        ch4,
         produced: 0,
     })
 }
@@ -479,6 +653,7 @@ fn save_bus(w: &mut Writer, b: &Bus) {
     w.bool(b.dma_restarting);
     w.u32(b.dma_phase);
     w.u8(b.serial_bits);
+    w.u8(b.serial_out);
     w.bool(b.hdma_active);
     w.bool(b.hdma_hblank);
     w.u16(b.hdma_len);
@@ -509,7 +684,7 @@ fn load_bus(r: &mut Reader) -> Result<Bus, String> {
         dma_restarting: r.bool()?,
         dma_phase: r.u32()?,
         serial_bits: r.u8()?,
-        serial_out: 0,
+        serial_out: r.u8()?,
         hdma_active: r.bool()?,
         hdma_hblank: r.bool()?,
         hdma_len: r.u16()?,
@@ -550,4 +725,52 @@ pub(crate) fn load_state(cpu: &mut Cpu, bus: &mut Bus, data: &[u8]) -> Result<()
     *cpu = new_cpu;
     *bus = new_bus;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_out_survives_a_bus_round_trip() {
+        let mut bus = Bus::new(Cartridge::load(&[0u8; 0x8000]).unwrap());
+        bus.io[0x02] = 0x81;
+        bus.serial_bits = 3;
+        bus.serial_out = 0xA5;
+        let mut w = Writer::new();
+        save_bus(&mut w, &bus);
+        let mut r = Reader::new(&w.buf);
+        let restored = load_bus(&mut r).unwrap();
+        r.finish().unwrap();
+        assert_eq!(restored.serial_bits, 3);
+        assert_eq!(restored.serial_out, 0xA5);
+    }
+
+    #[test]
+    fn ppu_state_rejects_impossible_sprite_count_and_dot() {
+        let mut io = [0u8; 0x80];
+        io[0x40] = 0x91;
+        let mut ppu = Ppu::new();
+        ppu.boot_start(&mut io);
+        ppu.step(80, &mut io, &mut [0u8; 0x4000], &mut [0u8; 0xA0]); // in mode 3
+
+        let mut w = Writer::new();
+        save_ppu(&mut w, &ppu);
+        let mut r = Reader::new(&w.buf);
+        assert!(load_ppu(&mut r).is_ok(), "valid PPU state loads");
+
+        // ly (1) + mode (1) + dot (4) + mode_len (4) + mode3_x0 (4) +
+        // scx_low (1) + rendered_x (4) + 10 sprites * 6 bytes, then
+        // line_sprite_count.
+        let count_off = 1 + 1 + 4 + 4 + 4 + 1 + 4 + 10 * 6;
+        let mut bad = w.buf.clone();
+        bad[count_off..count_off + 4].copy_from_slice(&11u32.to_le_bytes());
+        let mut r = Reader::new(&bad);
+        assert!(load_ppu(&mut r).is_err(), "11 sprites must be rejected");
+
+        let mut bad = w.buf.clone();
+        bad[2..6].copy_from_slice(&u32::MAX.to_le_bytes()); // dot
+        let mut r = Reader::new(&bad);
+        assert!(load_ppu(&mut r).is_err(), "huge dot must be rejected");
+    }
 }
