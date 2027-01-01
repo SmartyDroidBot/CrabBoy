@@ -63,8 +63,13 @@ Done so far:
       pixel emission timing; SCX fine-scroll latch behaviour.
 - [x] Post-boot VRAM logo/trademark/DMG map initialisation; CGB compatibility
       boot palettes and DMG-cart-on-CGB rendering mode.
-- [x] dmg-acid2 and cgb-acid2 pass; mooneye PPU acceptance 10/12; Mealybug
-      m2_win_en_toggle and m3_scx_low_3_bits pass on DMG and CGB.
+- [x] dmg-acid2 and cgb-acid2 pass; mooneye PPU acceptance 12/12 (including
+      `intr_2_mode0_timing_sprites` and `lcdon_write_timing-GS`).
+- [x] Mid-scanline palette writes, line-0 short mode 2, and tile-fetch
+      sampling for LCDC map/tile-select, SCX and SCY: Mealybug passes
+      BGP/OBP0 changes, SCY change, BG-map and tile-select changes and SCX
+      high-bit tests on DMG and CGB; m2_win_en_toggle and m3_scx_low_3_bits
+      pass on both models. Accuracy baseline 139/313.
 
 Still open:
 

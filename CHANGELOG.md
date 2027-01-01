@@ -55,12 +55,18 @@ All notable changes to this project are documented here. The format follows
   trademark tile and DMG boot tile map; corrected the CGB compatibility-mode
   boot palettes (white entry byte order) and kept DMG carts on CGB hardware in
   DMG rendering mode, with white CGB palette RAM for colour carts.
-- Accuracy baseline is now **124/313** (13 improvements, 0 regressions):
-  dmg-acid2 and cgb-acid2 pass, mooneye PPU acceptance is 10/12, and
-  `blargg/oam_bug/1-lcd_sync`, both m2_win_en_toggle tests and both
-  m3_scx_low_3_bits tests pass. Remaining work is tracked under v0.4.0 in
-  `ROADMAP.md` (mid-scanline tile/SCX/SCY mixing, window corner cases,
-  remaining sprite-timing tests).
+- Modelled DMG palette-write mixing (old OR new on the coincident pixel),
+  the 4-dot shorter line-0 mode 2, and a pixel pipeline that trails the mode 3
+  boundary into early mode 0. Added tile-fetch register sampling for LCDC
+  map/tile-select, SCX and SCY, including mixed bitplanes and the CGB fetcher
+  phase offset.
+- Accuracy baseline is now **139/313** (28 improvements, 0 regressions):
+  dmg-acid2 and cgb-acid2 pass, mooneye PPU acceptance is 12/12 including
+  `intr_2_mode0_timing_sprites` and `lcdon_write_timing-GS`, and Mealybug
+  passes BGP/OBP0 changes, SCY change, LCDC BG-map/tile-select changes and
+  SCX high-bit tests on DMG and CGB. Remaining work is tracked under v0.4.0 in
+  `ROADMAP.md` (window corner cases, remaining sprite/enable timing and CGB
+  variants).
 
 ## [0.3.0] - 2026-09-14
 
