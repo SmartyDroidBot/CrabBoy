@@ -16,13 +16,16 @@ usage:
 
 options for run:
   --frames N        frames to emulate (default 600)
-  --input SPEC      scripted input, e.g. START@400,!START@410
+  --input SPEC      scripted input, e.g. START@400,!START@410; on the 3DS
+                    also TOUCH:X:Y@F / !TOUCH@F (the touch screen) and
+                    CPAD:X:Y@F / !CPAD@F (the circle pad, -32767..=32767)
   --dump PATH       write the frame reached at --dump-frame (or the last frame)
                     as .png or .ppm
   --dump-frame N    frame to dump (frames completed; default: --frames)
   --wav PATH        write all audio produced as a 16-bit stereo WAV
   --hash            print the FNV-1a-32 hash of the final RGBA frame
   --sav PATH        battery save to load before and write after the run
+                    (a 3DS program's whole save store)
   --bios PATH       GBA BIOS image (16 KB); default is high-level emulation
   --cold            with --bios, run the cold-boot logo intro";
 
@@ -102,11 +105,11 @@ fn parse_run_args(args: &[String]) -> RunArgs {
 }
 
 fn load_system(rom_path: &str, bios: Option<&str>, cold: bool) -> Box<dyn System> {
-    let rom = std::fs::read(rom_path).unwrap_or_else(|e| fail(format!("read {rom_path}: {e}")));
     let gba_bios =
         bios.map(|p| std::fs::read(p).unwrap_or_else(|e| fail(format!("read {p}: {e}"))));
     let opts = crab_systems::LoadOptions { gba_bios, cold };
-    crab_systems::load_with(rom, &opts).unwrap_or_else(|e| fail(format!("{rom_path}: {e}")))
+    // Read where it lies: a 3DS card image is gigabytes.
+    crab_systems::load_file(rom_path, &opts).unwrap_or_else(|e| fail(format!("{rom_path}: {e}")))
 }
 
 /// Every display of the system in one image (the 3DS has two).
@@ -120,14 +123,17 @@ fn rgba(system: &dyn System) -> (u32, u32, Vec<u8>) {
 }
 
 fn cmd_info(rom_path: &str) {
-    let data = std::fs::read(rom_path).unwrap_or_else(|e| fail(format!("read {rom_path}: {e}")));
-    let size = data.len();
-    let Some(kind) = crab_systems::detect(&data) else {
-        fail(format!(
-            "{rom_path}: not a Game Boy, Game Boy Color or Game Boy Advance ROM"
-        ));
-    };
-    let system = crab_systems::load(data).unwrap_or_else(|e| fail(format!("{rom_path}: {e}")));
+    let size = std::fs::metadata(rom_path)
+        .unwrap_or_else(|e| fail(format!("read {rom_path}: {e}")))
+        .len();
+    let kind = crab_systems::detect_file(rom_path)
+        .unwrap_or_else(|e| fail(format!("read {rom_path}: {e}")))
+        .unwrap_or_else(|| {
+            fail(format!(
+                "{rom_path}: not a Game Boy, Game Boy Color or Game Boy Advance ROM"
+            ))
+        });
+    let system = load_system(rom_path, None, false);
     let screen = system.screen();
     println!("file:     {rom_path}");
     println!("size:     {size} bytes");
@@ -178,12 +184,7 @@ fn cmd_run(args: RunArgs) {
     for frame in 0..args.frames {
         maybe_dump(system.as_ref(), frame, &mut dumped);
         while next_event < args.input.len() && args.input[next_event].frame <= frame {
-            let ev = args.input[next_event];
-            if ev.pressed {
-                system.press(ev.button);
-            } else {
-                system.release(ev.button);
-            }
+            args.input[next_event].apply(system.as_mut());
             next_event += 1;
         }
         system.run_frame();
