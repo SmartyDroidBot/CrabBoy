@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `emu_core::config`: shared user-settings model (volume, fast-forward
+  multiplier, frame-skip threshold, scaling/fullscreen, rewind window,
+  override paths, recent ROMs, keyboard and gamepad bindings) with tolerant
+  `key=value` text serialization, clamping/binding repair and a stable
+  per-ROM content key for per-game settings.
+
+### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
   codes (`01VVLLHH`, low-byte-first address), `Gb` writes active cheats once
   per frame (preserved across reset), `System` gains `add_cheat`/`clear_cheats`

@@ -15,6 +15,7 @@
 
 pub mod audio;
 pub mod cheat;
+pub mod config;
 pub mod input;
 pub mod state;
 pub mod system;
