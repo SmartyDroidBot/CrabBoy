@@ -7,6 +7,7 @@
 //! ([`null::Null`]) runs no firmware and imitates its answers.
 
 mod null;
+pub mod teak;
 
 use crate::horizon::Horizon;
 use crate::ipc::{Reply, Request};
@@ -17,6 +18,7 @@ use ctr_core::clock::ARM11_HZ;
 use std::collections::BTreeMap;
 
 pub use null::Null;
+pub use teak::TeakDsp;
 
 /// The output rate, and samples in an audio frame.
 const SAMPLE_RATE: u64 = 32_728;

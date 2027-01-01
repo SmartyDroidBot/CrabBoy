@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- DSP firmware backend (phase P4): `service::dsp::TeakDsp` implements
+  `DspBackend` on the Teakra port: `LoadComponent` copies the firmware into
+  DSP RAM (the physical region shared with `PhysMem`), each audio frame
+  steps it for half a frame of DSP cycles, its audio port samples are
+  converted to `f32` and appended to the console's audio buffer, AHBM
+  reaches ARM memory, and mailbox/semaphore calls go to Teak APBP. Tests
+  load a small firmware image through the service and assert the samples and
+  unloading behaviour; the null backend stays the default so pinned frames
+  are unchanged. See `docs/3ds/hle.md`.
 - High-level mode hardening (phase P3): property tests dispatch 96 arbitrary
   IPC requests per run to every table-driven service and connect arbitrary
   service names, asserting no panic and no fatal stop; `Horizon::install_service`

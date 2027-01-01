@@ -229,6 +229,22 @@ the new one. The Teak DSP backend (`service::dsp::TeakDsp`) is installed this
 way; the default `dsp::DSP` keeps the null backend so pinned frames stay
 deterministic.
 
+## DSP firmware (`service/dsp/teak.rs`)
+
+`TeakDsp` is the `DspBackend` that runs the game's own firmware on the
+Teakra port. `LoadComponent` resets the Teak core and DSP RAM
+(0x1FF80000 bytes of `PhysMem`'s DSP region), copies the firmware image to
+the start of DSP RAM and schedules the service once per audio frame. Each
+event steps the firmware for half an audio frame of DSP cycles (the DSP clock
+is half the ARM11 clock), drains its audio port samples into the console's
+audio buffer as `i16 / 32768`, and turns APBP data and semaphore events into
+interrupt entries and the kernel's semaphore. Mailbox registers and the
+semaphore are the Teak ones; AHBM reaches ARM physical memory through
+`PhysMem`. Pipes are plain queues for now and the firmware side of the pipe
+protocol is not modelled. The default `dsp::DSP` service still uses the null
+backend so the pinned frames stay unchanged; a frontend installs `TeakDsp`
+with `Horizon::install_service`.
+
 ## Not yet
 
 The second application core, applets (software keyboard, error dialog, Mii
