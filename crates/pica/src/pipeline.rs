@@ -1,6 +1,7 @@
 //! The per-fragment pipeline after the rasteriser: textures, the
 //! combiners, then the output merger.
 
+use crate::fog::{Fog, FogLut};
 use crate::framebuffer::Framebuffer;
 use crate::geometry::{varying, VARYING_FRAC};
 use crate::memory::Memory;
@@ -23,10 +24,18 @@ pub struct Stages {
     unit2_texcoord1: bool,
     lod: bool,
     combiners: Combiners,
+    fog: Fog,
+    fog_lut: FogLut,
 }
 
 impl Stages {
+    /// The stages with an empty fog LUT.
     pub fn new(regs: &[u32]) -> Self {
+        Stages::with_luts(regs, &FogLut::default())
+    }
+
+    /// The stages with the fog LUT programmed through `FOG_LUT_DATA`.
+    pub fn with_luts(regs: &[u32], fog_lut: &FogLut) -> Self {
         let config = regs[reg::TEXUNIT_CONFIG as usize];
         Stages {
             framebuffer: Framebuffer::new(regs),
@@ -34,6 +43,8 @@ impl Stages {
             unit2_texcoord1: config >> 13 & 1 != 0,
             lod: regs[reg::TEXUNIT_LOD_ENABLE as usize] & 1 != 0,
             combiners: Combiners::new(regs),
+            fog: Fog::new(regs),
+            fog_lut: fog_lut.clone(),
         }
     }
 
@@ -66,7 +77,8 @@ impl Stages {
             let lod = self.lod.then(|| texture.lod(f.footprint[coords]));
             sources.texture[unit] = texture.sample(mem, u, v, lod);
         }
-        self.combiners.combine(&sources)
+        let colour = self.combiners.combine(&sources);
+        self.fog.apply(colour, f.depth, &self.fog_lut)
     }
 }
 
@@ -139,5 +151,44 @@ mod tests {
         assert_eq!(channel(1 << 15), 128);
         assert_eq!(channel(-5), 0);
         assert_eq!(channel(1 << 20), 255);
+    }
+
+    #[test]
+    fn fog_runs_after_the_combiners() {
+        let mut regs = vec![0u32; reg::COUNT];
+        // Every stage replaces with the previous stage's constant colour
+        // (white) so the combiner output is known.
+        for stage in 0..6 {
+            let id = reg::texenv(stage) as usize;
+            regs[id] = 0x0E | 0x0E << 16;
+            regs[id + 1] = 0;
+            regs[id + 2] = 0;
+            regs[id + 3] = 0xFFFF_FFFF;
+            regs[id + 4] = 0;
+        }
+        regs[reg::TEXENV0_SOURCE as usize] = 0x0E | 0x0E << 16;
+        regs[reg::TEXENV0_SOURCE as usize + 2] = 0;
+        // Linear fog: f = depth, fog colour red.
+        regs[reg::TEXENV_UPDATE_BUFFER as usize] = 1;
+        regs[reg::FOG_COLOR as usize] = 0x00_00FF;
+        regs[reg::FOG_LINEAR_SLOPE as usize] = 2048;
+        let stages = Stages::new(&regs);
+        let mem = VecMemory::new(0x1800_0000, 0x100);
+        let fragment = |depth: u32| Fragment {
+            x: 0,
+            y: 0,
+            depth,
+            varyings: [0; varying::COUNT],
+            footprint: [[0; 4]; 3],
+        };
+        assert_eq!(stages.colour(&mem, &fragment(0)), [255, 0, 0, 255]);
+        assert_eq!(
+            stages.colour(&mem, &fragment(0x80_0000)),
+            [255, 128, 128, 255]
+        );
+        assert_eq!(
+            stages.colour(&mem, &fragment(0xFF_FFFF)),
+            [255, 255, 255, 255]
+        );
     }
 }

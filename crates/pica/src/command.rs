@@ -13,6 +13,7 @@
 //! and float uniforms arrive as three words of 24-bit floats or four of
 //! single precision, last component first.
 
+use crate::fog::FogLut;
 use crate::geometry::{Assembler, Setup, Topology};
 use crate::memory::Memory;
 use crate::pipeline::{Pipeline, Stages};
@@ -147,6 +148,8 @@ pub struct Stats {
 
 pub struct Gpu {
     pub regs: [u32; REGISTERS],
+    /// The fog LUT written through `FOG_LUT_INDEX` and `FOG_LUT_DATA0..7`.
+    pub fog_lut: FogLut,
     pub geometry: ShaderSetup,
     pub vertex: ShaderSetup,
     /// The fixed attribute values.
@@ -179,6 +182,7 @@ impl Default for Gpu {
         };
         Gpu {
             regs: [0; REGISTERS],
+            fog_lut: FogLut::default(),
             geometry: ShaderSetup::default(),
             vertex: ShaderSetup::default(),
             fixed: [[ZERO; 4]; 12],
@@ -252,6 +256,13 @@ impl Gpu {
             }
             reg::GSH..=0x2AF => self.geometry.write(id - reg::GSH, value),
             reg::VSH..=0x2DF => self.vertex.write(id - reg::VSH, value),
+            // A write to any LUT data register stores the word at the index
+            // and advances it.
+            reg::FOG_LUT_DATA0..=reg::FOG_LUT_DATA7 => {
+                let index = self.regs[reg::FOG_LUT_INDEX as usize] & 0x7F;
+                self.fog_lut.write(index, value);
+                self.regs[reg::FOG_LUT_INDEX as usize] = (index + 1) & 0x7F;
+            }
             _ => {}
         }
     }
@@ -365,7 +376,7 @@ impl Gpu {
             Box::new(DrawState {
                 setup: Setup::new(&self.regs),
                 raster: Raster::new(&self.regs),
-                stages: Stages::new(&self.regs),
+                stages: Stages::with_luts(&self.regs, &self.fog_lut),
             })
         });
         let mut screen = Vec::with_capacity(4);
@@ -771,5 +782,19 @@ mod tests {
         // c94 and c95 are set; the third lands past the end and is dropped.
         assert_eq!(gpu.vertex.uniforms.float[94][3], ONE);
         assert_eq!(gpu.vertex.uniforms.float[95][3], ONE);
+    }
+
+    #[test]
+    fn fog_lut_writes_store_at_the_index_and_advance_it() {
+        let mut gpu = Gpu::new();
+        let mut mem = VecMemory::default();
+        gpu.write_register(reg::FOG_LUT_INDEX, 2, 0xF, &mut mem);
+        for value in [0x11u32, 0x22, 0x33] {
+            gpu.write_register(reg::FOG_LUT_DATA0, value, 0xF, &mut mem);
+        }
+        assert_eq!(gpu.fog_lut.entry(2), 0x11);
+        assert_eq!(gpu.fog_lut.entry(3), 0x22);
+        assert_eq!(gpu.fog_lut.entry(4), 0x33);
+        assert_eq!(gpu.regs[reg::FOG_LUT_INDEX as usize], 5);
     }
 }

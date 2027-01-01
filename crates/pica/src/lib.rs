@@ -10,6 +10,7 @@
 //! So far: the transfer engine, the shader unit and the command processor.
 
 pub mod command;
+pub mod fog;
 pub mod framebuffer;
 pub mod geometry;
 pub mod memory;

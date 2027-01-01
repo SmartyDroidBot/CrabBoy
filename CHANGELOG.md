@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Software PICA200 fog (phase P2): `pica::fog` applies linear and LUT fog
+  after the texture combiners with Z flip and the `fixed1.4.11` slope and
+  offset; the command processor stores the 128-entry fog LUT written through
+  `FOG_LUT_INDEX`/`FOG_LUT_DATA0..7` with an auto-advancing index. Fog is
+  covered by unit and pipeline tests; the P2 gate records the P0/P1 goldens
+  unchanged.
 - Core/platform boundaries (phase P1): `emu_core::gpu` defines the
   backend-agnostic GPU hand-off (`GpuSource`, `Renderer`, `GpuCommand`,
   `Target`) and `System::gpu()`; the new `arm-jit` crate adds a Cranelift

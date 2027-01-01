@@ -248,6 +248,22 @@ and a stage reads what was stored up to two stages before it (the delay
 Citra has from hardware tests). Unit 2 reads texcoord1 when bit 13 of
 `TEXUNIT_CONFIG` is set. The last stage's output goes to the output merger.
 
+## Fog (`pica::fog`)
+
+From 3dbrew, "GPU/Internal Registers": fog runs after the combiners and
+before the framebuffer, using `TEXENV_UPDATE_BUFFER` bits 0-2 (mode) and 16
+(Z flip) with `FOG_COLOR` (R in bits 0-7, G 8-15, B 16-23). Mode 1 is linear
+fog: `f = clamp(slope * depth + offset, 0, 1)` with slope and offset in
+`fixed1.4.11` and depth the 24-bit depth-map output (`1 - depth` with Z flip).
+Mode 5 reads `f` from the 128-entry fog LUT: bits 13-23 of an entry are the
+value in `fixed0.0.11`, bits 0-12 the difference to the next entry in
+`fixed1.1.11`; the entry is indexed by depth over 127 intervals and
+interpolated with the difference. In both modes RGB becomes
+`f * colour + (1 - f) * fog_color`, rounded to 8 bits, and alpha is
+unchanged. `FOG_LUT_INDEX` selects the entry; each write to
+`FOG_LUT_DATA0..7` stores one word and advances the index (wrapping at 128).
+Gas (mode 7) and reserved modes are not modelled and leave the colour alone.
+
 ## Not started
 
-Fragment lighting and fog.
+Fragment lighting.
