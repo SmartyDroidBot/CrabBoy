@@ -38,15 +38,10 @@ pub mod flag {
 pub mod field {
     /// Condition-code flags (bits 31..28).
     pub const FLAGS: u32 = 0xF000_0000;
-    /// Interrupt-disable + mode bits that `MSR` with the `fc` mask may write.
-    pub const CONTROL: u32 = 0x0000_00FF;
 }
 
 /// All instruction addresses are 32-bit; there is no high-VRAM vector.
-pub const VECTOR_UND: u32 = 0x0000_0004;
 pub const VECTOR_SWI: u32 = 0x0000_0008;
-pub const VECTOR_ABT_PREFETCH: u32 = 0x0000_000C;
-pub const VECTOR_ABT_DATA: u32 = 0x0000_0010;
 pub const VECTOR_IRQ: u32 = 0x0000_0018;
 pub const VECTOR_FIQ: u32 = 0x0000_001C;
 

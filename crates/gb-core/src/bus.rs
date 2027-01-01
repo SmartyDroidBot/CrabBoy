@@ -9,12 +9,6 @@ use crate::devices::joypad::Joypad;
 use crate::devices::ppu::Ppu;
 use crate::devices::timer::Timer;
 
-pub const INTERRUPT_VBLANK: u8 = 0x01;
-pub const INTERRUPT_LCD: u8 = 0x02;
-pub const INTERRUPT_TIMER: u8 = 0x04;
-pub const INTERRUPT_SERIAL: u8 = 0x08;
-pub const INTERRUPT_JOYPAD: u8 = 0x10;
-
 /// CGB boot-ROM default compatibility palette (combination index 0, used for
 /// monochrome games that are not in the boot ROM's title database):
 /// OBJ palettes 0 and 1 = palette 4, BG palette 0 = palette 29.

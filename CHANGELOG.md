@@ -34,8 +34,9 @@ All notable changes to this project are documented here. The format follows
 ### Removed
 - Unused `emu_core` APIs: `Host`, `Error`, `Bus`, `Addressable` and `Device`
   traits, plus `Frame::to_rgb`/`set_row`/`fill`, `Button::label`,
-  `Screen::pixels`, `AudioBuffer::with_capacity`, `Kind::extension`, and the
-  unused GBA CPU `raw_pc`/`fiq`/`fiq_masked`.
+  `Screen::pixels`, `AudioBuffer::with_capacity`, `Kind::extension`, the
+  unused GBA CPU `raw_pc`/`fiq`/`fiq_masked`, and unused interrupt, exception
+  vector and region-size constants.
 - `docs/v1-checklist.md`; its open items now live in `ROADMAP.md`.
 - GB save states are format version 5 (serial port output and the dot-timed
   PPU state added); GBA save states are format version 7 (HBlank phase,
