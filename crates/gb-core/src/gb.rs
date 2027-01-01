@@ -16,6 +16,7 @@ pub const SCREEN_H: u16 = 144;
 pub struct Gb {
     pub cpu: Cpu,
     pub bus: Bus,
+    cheats: Vec<emu_core::cheat::ByteCheat>,
 }
 
 impl Gb {
@@ -50,7 +51,18 @@ impl Gb {
                 bus.io[0x4C] = bus.cart.cgb_flag;
             }
         }
-        Gb { cpu, bus }
+        Gb {
+            cpu,
+            bus,
+            cheats: Vec::new(),
+        }
+    }
+
+    /// Write every active cheat into memory (called once per frame).
+    pub fn apply_cheats(&mut self) {
+        for cheat in &self.cheats {
+            self.bus.write(cheat.address as u16, cheat.value);
+        }
     }
 
     /// Construct a `Box<dyn System>` from a cartridge (frontend convenience).
@@ -174,7 +186,27 @@ impl emu_core::System for Gb {
 
     fn reset(&mut self) {
         let cart = self.bus.cart.clone();
+        let cheats = std::mem::take(&mut self.cheats);
         *self = Gb::new(cart);
+        self.cheats = cheats;
+    }
+
+    fn add_cheat(&mut self, code: &str) -> Result<(), String> {
+        self.cheats.push(emu_core::cheat::parse_gb_gameshark(code)?);
+        Ok(())
+    }
+
+    fn clear_cheats(&mut self) {
+        self.cheats.clear();
+    }
+
+    fn run_frame(&mut self) {
+        self.apply_cheats();
+        let total = self.frame_cycles();
+        let mut cycles = 0u32;
+        while cycles < total {
+            cycles += Gb::step(self);
+        }
     }
 
     fn press(&mut self, button: emu_core::Button) {

@@ -106,6 +106,18 @@ pub trait System {
     /// system default in place.
     fn set_host_time(&mut self, _unix_seconds: u64) {}
 
+    /// Add a cheat code in the console's native format. Systems that do not
+    /// support cheats return an error.
+    fn add_cheat(&mut self, code: &str) -> Result<(), String> {
+        Err(format!(
+            "cheats are not supported by {} ({code})",
+            self.name()
+        ))
+    }
+
+    /// Remove all active cheats.
+    fn clear_cheats(&mut self) {}
+
     /// Serialize the entire machine state (save state). Empty when unsupported.
     fn save_state(&self) -> Vec<u8> {
         Vec::new()

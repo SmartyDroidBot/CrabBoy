@@ -3,7 +3,7 @@
 //! ```text
 //! crab info <rom>
 //! crab run <rom> [--frames N] [--input SPEC] [--dump-frame N] [--dump PATH]
-//!                [--wav PATH] [--hash] [--sav PATH] [--bios PATH] [--cold]
+//!                [--wav PATH] [--hash] [--sav PATH] [--cheat CODE] [--bios PATH] [--cold]
 //! ```
 
 use crab_cli::{encode_png, encode_ppm, encode_wav, fnv1a32, parse_input_script, InputEvent};
@@ -23,6 +23,7 @@ options for run:
   --wav PATH        write all audio produced as a 16-bit stereo WAV
   --hash            print the FNV-1a-32 hash of the final RGBA frame
   --sav PATH        battery save to load before and write after the run
+  --cheat CODE      add a cheat code (Game Boy: 8-digit GameShark, repeatable)
   --bios PATH       GBA BIOS image (16 KB); default is high-level emulation
   --cold            with --bios, run the cold-boot logo intro";
 
@@ -40,6 +41,7 @@ struct RunArgs {
     wav: Option<String>,
     hash: bool,
     sav: Option<String>,
+    cheats: Vec<String>,
     bios: Option<String>,
     cold: bool,
 }
@@ -54,6 +56,7 @@ fn parse_run_args(args: &[String]) -> RunArgs {
         wav: None,
         hash: false,
         sav: None,
+        cheats: Vec::new(),
         bios: None,
         cold: false,
     };
@@ -84,6 +87,7 @@ fn parse_run_args(args: &[String]) -> RunArgs {
             "--wav" => out.wav = Some(value(a, &mut it)),
             "--hash" => out.hash = true,
             "--sav" => out.sav = Some(value(a, &mut it)),
+            "--cheat" => out.cheats.push(value(a, &mut it)),
             "--bios" => out.bios = Some(value(a, &mut it)),
             "--cold" => out.cold = true,
             "-h" | "--help" => {
@@ -144,6 +148,11 @@ fn cmd_info(rom_path: &str) {
 
 fn cmd_run(args: RunArgs) {
     let mut system = load_system(&args.rom, args.bios.as_deref(), args.cold);
+    for code in &args.cheats {
+        if let Err(e) = system.add_cheat(code) {
+            fail(e);
+        }
+    }
     if let Some(sav) = &args.sav {
         match std::fs::read(sav) {
             Ok(d) => system.load_data(&d),

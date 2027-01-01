@@ -14,6 +14,7 @@
 //! push callbacks.
 
 pub mod audio;
+pub mod cheat;
 pub mod input;
 pub mod state;
 pub mod system;

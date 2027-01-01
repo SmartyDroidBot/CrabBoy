@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
+  codes (`01VVLLHH`, low-byte-first address), `Gb` writes active cheats once
+  per frame (preserved across reset), `System` gains `add_cheat`/`clear_cheats`
+  hooks, and `crab run` accepts repeatable `--cheat CODE` options.
+
 ### Changed
 - Dropped the Mooneye test suites from the accuracy benchmark; the tracked
   suites are now blargg, dmg-acid2/cgb-acid2, Mealybug, SameSuite and
