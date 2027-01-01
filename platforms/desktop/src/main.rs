@@ -21,6 +21,13 @@ const MAX_CATCH_UP_FRAMES: u32 = 4;
 /// The window icon (the crab-and-console crop of the project logo).
 const APP_ICON: &[u8] = include_bytes!("../../../assets/icon-256.png");
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 fn sav_path_for(rom: &str) -> Option<String> {
     let p = std::path::Path::new(rom);
     p.extension()?;
@@ -201,6 +208,7 @@ impl CrabBoyApp {
     }
 
     fn load_rom(&mut self, path: &str, ctx: &egui::Context) {
+        self.flush_save();
         let data = match std::fs::read(path) {
             Ok(d) => d,
             Err(e) => {
@@ -235,6 +243,7 @@ impl CrabBoyApp {
                 return;
             }
         };
+        system.set_host_time(unix_now());
         let sav_path = sav_path_for(path);
         self.rom_title = system.title();
         if self.rom_title.is_empty() {
@@ -265,6 +274,7 @@ impl CrabBoyApp {
     }
 
     fn reset(&mut self) {
+        self.flush_save();
         if let Some(system) = &mut self.system {
             system.reset();
             self.frame_count = 0;
