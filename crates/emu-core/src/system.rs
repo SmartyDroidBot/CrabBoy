@@ -136,6 +136,14 @@ pub trait System {
     /// system default in place.
     fn set_host_time(&mut self, _unix_seconds: u64) {}
 
+    /// Hand-off to a platform hardware renderer, when the system separates
+    /// decoded GPU work from its software framebuffer. Frontends that do not
+    /// implement a renderer keep using [`System::frame_at`], which remains the
+    /// accuracy reference. Default: no hardware hand-off.
+    fn gpu(&mut self) -> Option<&mut dyn crate::gpu::GpuSource> {
+        None
+    }
+
     /// Serialize the entire machine state (save state). Empty when unsupported.
     fn save_state(&self) -> Vec<u8> {
         Vec::new()

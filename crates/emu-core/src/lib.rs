@@ -14,6 +14,7 @@
 //! push callbacks.
 
 pub mod audio;
+pub mod gpu;
 pub mod input;
 pub mod layout;
 pub mod mem;

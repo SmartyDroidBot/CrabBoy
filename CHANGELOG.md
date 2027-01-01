@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Core/platform boundaries (phase P1): `emu_core::gpu` defines the
+  backend-agnostic GPU hand-off (`GpuSource`, `Renderer`, `GpuCommand`,
+  `Target`) and `System::gpu()`; the new `arm-jit` crate adds a Cranelift
+  backend skeleton behind the `jit` feature (refusing to build for wasm32);
+  the new `platforms/gpu-wgpu` crate adds the `wgpu`/`naga` renderer shell
+  with headless WGSL validation; architecture tests enforce that cores never
+  depend on platform crates. See `docs/architecture.md`.
 - Testing foundation (phase P0): the `phase-gate` binary runs executable
   phase gates from `tests/gates/*.toml` and verifies golden hashes recorded in
   `tests/golden/*.sha256` and fixture checksums in

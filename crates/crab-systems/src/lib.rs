@@ -81,6 +81,19 @@ pub struct LoadOptions {
     pub cold: bool,
 }
 
+/// Whether this build can run the native ARM JIT. Platform crates enable the
+/// `jit` feature; wasm builds never do.
+pub fn jit_available() -> bool {
+    #[cfg(feature = "jit")]
+    {
+        arm_jit::supported()
+    }
+    #[cfg(not(feature = "jit"))]
+    {
+        false
+    }
+}
+
 /// The first eight bytes of the Nintendo logo every Game Boy cartridge
 /// carries at 0x104.
 const GB_LOGO: [u8; 8] = [0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B];
@@ -479,6 +492,14 @@ mod tests {
             "kind_catalogue"
         };
         insta::assert_snapshot!(name, lines.join("\n"));
+    }
+
+    #[test]
+    fn jit_availability_matches_the_feature() {
+        #[cfg(feature = "jit")]
+        assert!(jit_available(), "a host build with `jit` can run the JIT");
+        #[cfg(not(feature = "jit"))]
+        assert!(!jit_available(), "without `jit` the interpreter is used");
     }
 
     proptest::proptest! {

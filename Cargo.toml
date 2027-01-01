@@ -13,10 +13,12 @@ members = [
     "crates/ctr-core",
     "crates/ctr-hle",
     "crates/gdb-stub",
+    "crates/arm-jit",
     "crates/crab-systems",
     "platforms/desktop",
     "platforms/cli",
     "platforms/wasm",
+    "platforms/gpu-wgpu",
 ]
 
 [workspace.package]
@@ -32,6 +34,7 @@ gb-core = { path = "crates/gb-core" }
 gba-core = { path = "crates/gba-core" }
 softfloat = { path = "crates/softfloat" }
 arm-core = { path = "crates/arm-core" }
+arm-jit = { path = "crates/arm-jit" }
 teak-dsp = { path = "crates/teak-dsp" }
 pica = { path = "crates/pica" }
 ctr-crypto = { path = "crates/ctr-crypto" }

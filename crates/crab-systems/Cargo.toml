@@ -14,10 +14,13 @@ gba-core = { workspace = true }
 ctr-core = { workspace = true, optional = true }
 ctr-fs = { workspace = true, optional = true }
 ctr-hle = { workspace = true, optional = true }
+arm-jit = { workspace = true, optional = true }
 
 [features]
 # The Nintendo 3DS core. Off until the core is ready to merge into `main`.
 ctr = ["dep:ctr-core", "dep:ctr-hle", "dep:ctr-fs"]
+# Native CPU JIT for the ARM cores (never available on wasm).
+jit = ["dep:arm-jit"]
 # Opening images on the host's file system (`FileStorage`, `load_file`): the
 # desktop and command-line frontends, not the browser.
 std = []

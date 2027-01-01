@@ -1,0 +1,15 @@
+[package]
+name = "gpu-wgpu"
+description = "wgpu hardware renderer for CrabBoy cores (platform crate)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+emu-core = { workspace = true }
+naga = "27"
+wgpu = "27"
+
+[dev-dependencies]

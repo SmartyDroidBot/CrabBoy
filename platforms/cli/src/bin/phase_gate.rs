@@ -223,6 +223,16 @@ fn run_check(root: &Path, kind: &str, check: &toml::Value) -> Result<Option<Stri
             run_shell(root, run)?;
             Ok(None)
         }
+        "must_fail" => {
+            let run = check
+                .get("run")
+                .and_then(|v| v.as_str())
+                .ok_or("must_fail check needs `run`")?;
+            match run_shell(root, run) {
+                Ok(()) => Err(format!("`{run}` succeeded but must fail")),
+                Err(_) => Ok(Some("failed as required".to_string())),
+            }
+        }
         "golden" => {
             verify_golden(root, None)?;
             Ok(None)
