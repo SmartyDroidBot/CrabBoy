@@ -1,9 +1,9 @@
-//! Full-machine save states in a hand-rolled binary format.
+//! Full-machine save states in a binary format.
 //!
 //! A state is `b"CBSV"` (4-byte magic) + a little-endian u32 version, followed
-//! by the serialized [`Cpu`] and then the [`Bus`]. All lengths are little-endian
-//! u32-prefixed so a reader can bounds-check every field; loading validates the
-//! magic, version, and every field, and never panics on malformed input.
+//! by the serialized [`Cpu`] and then the [`Bus`]. Fields use the shared
+//! little-endian codec in [`emu_core::state`]; loading validates the magic,
+//! version and every field, and never panics on malformed input.
 
 use crate::bus::Bus;
 use crate::cartridge::{Cartridge, MbcType};
@@ -13,6 +13,7 @@ use crate::devices::joypad::Joypad;
 use crate::devices::ppu::{Ppu, RowPixel, Sprite, SCREEN_H, SCREEN_W};
 use crate::devices::timer::Timer;
 use emu_core::audio::AudioBuffer;
+use emu_core::state::{Reader, Writer};
 
 /// Magic header identifying a CrabBoy save state.
 pub const STATE_MAGIC: &[u8; 4] = b"CBSV";
@@ -41,110 +42,6 @@ fn mbc_from_u8(v: u8) -> Result<MbcType, String> {
         5 => MbcType::Other,
         _ => return Err(format!("unknown MBC discriminator {v}")),
     })
-}
-
-struct Writer {
-    buf: Vec<u8>,
-}
-
-impl Writer {
-    fn new() -> Self {
-        Writer { buf: Vec::new() }
-    }
-    fn u8(&mut self, v: u8) {
-        self.buf.push(v);
-    }
-    fn u16(&mut self, v: u16) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    fn u32(&mut self, v: u32) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    fn u64(&mut self, v: u64) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    fn bool(&mut self, v: bool) {
-        self.buf.push(v as u8);
-    }
-    fn raw(&mut self, v: &[u8]) {
-        self.buf.extend_from_slice(v);
-    }
-    fn bytes(&mut self, v: &[u8]) {
-        self.u32(v.len() as u32);
-        self.raw(v);
-    }
-    fn str(&mut self, v: &str) {
-        self.bytes(v.as_bytes());
-    }
-}
-
-struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Reader { data, pos: 0 }
-    }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self
-            .pos
-            .checked_add(n)
-            .ok_or_else(|| "save state length overflow".to_string())?;
-        let slice = self
-            .data
-            .get(self.pos..end)
-            .ok_or_else(|| "save state truncated".to_string())?;
-        self.pos = end;
-        Ok(slice)
-    }
-    fn u8(&mut self) -> Result<u8, String> {
-        Ok(self.take(1)?[0])
-    }
-    fn bool(&mut self) -> Result<bool, String> {
-        Ok(self.u8()? != 0)
-    }
-    fn u16(&mut self) -> Result<u16, String> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    fn u64(&mut self) -> Result<u64, String> {
-        let b = self.take(8)?;
-        Ok(u64::from_le_bytes([
-            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-        ]))
-    }
-    fn fixed<const N: usize>(&mut self) -> Result<[u8; N], String> {
-        let b = self.take(N)?;
-        let mut a = [0u8; N];
-        a.copy_from_slice(b);
-        Ok(a)
-    }
-    fn bytes(&mut self) -> Result<Vec<u8>, String> {
-        let n = self.u32()? as usize;
-        if n > self.data.len() - self.pos {
-            return Err("save state length prefix exceeds remaining data".to_string());
-        }
-        Ok(self.take(n)?.to_vec())
-    }
-    fn str(&mut self) -> Result<String, String> {
-        String::from_utf8(self.bytes()?).map_err(|_| "invalid UTF-8 in save state".to_string())
-    }
-    fn finish(&self) -> Result<(), String> {
-        if self.pos == self.data.len() {
-            Ok(())
-        } else {
-            Err(format!(
-                "save state has {} trailing bytes",
-                self.data.len() - self.pos
-            ))
-        }
-    }
 }
 
 fn save_cpu(w: &mut Writer, cpu: &Cpu) {
@@ -233,8 +130,8 @@ fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
     let has_rtc = r.bool()?;
     let rtc_selected = r.bool()?;
     let rtc_register = r.u8()?;
-    let rtc = r.fixed()?;
-    let rtc_latched = r.fixed()?;
+    let rtc = r.array()?;
+    let rtc_latched = r.array()?;
     let rtc_latch = r.u8()?;
     let rtc_cycles = r.u32()?;
     let sram_dirty = r.bool()?;
@@ -357,10 +254,10 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
     }
     let line_sprite_count = r.u32()? as usize;
     let vblank_interrupts = r.u64()?;
-    let frame_buffer = r.fixed()?;
+    let frame_buffer = r.array()?;
     let cgb = r.bool()?;
-    let bg_pal = r.fixed()?;
-    let obj_pal = r.fixed()?;
+    let bg_pal = r.array()?;
+    let obj_pal = r.array()?;
     let win_wy_triggered = r.bool()?;
     let win_wx_triggered = r.bool()?;
     let win_current_wy = r.u32()? as i32;
@@ -736,11 +633,11 @@ fn save_bus(w: &mut Writer, b: &Bus) {
 fn load_bus(r: &mut Reader) -> Result<Bus, String> {
     let mut bus = Bus {
         cart: load_cartridge(r)?,
-        wram: r.fixed()?,
-        vram: r.fixed()?,
-        oam: r.fixed()?,
-        io: r.fixed()?,
-        hram: r.fixed()?,
+        wram: r.array()?,
+        vram: r.array()?,
+        oam: r.array()?,
+        io: r.array()?,
+        hram: r.array()?,
         ie: r.u8()?,
         joypad: Joypad { state: r.u8()? },
         is_cgb: r.bool()?,
@@ -774,7 +671,7 @@ pub(crate) fn save_state(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
     w.u32(STATE_VERSION);
     save_cpu(&mut w, cpu);
     save_bus(&mut w, bus);
-    w.buf
+    w.into_bytes()
 }
 
 /// Validate and restore a state produced by [`save_state`], replacing the CPU
@@ -812,7 +709,7 @@ mod tests {
         bus.serial_out = 0xA5;
         let mut w = Writer::new();
         save_bus(&mut w, &bus);
-        let mut r = Reader::new(&w.buf);
+        let mut r = Reader::new(w.as_bytes());
         let restored = load_bus(&mut r).unwrap();
         r.finish().unwrap();
         assert_eq!(restored.serial_bits, 3);
@@ -829,19 +726,19 @@ mod tests {
 
         let mut w = Writer::new();
         save_ppu(&mut w, &ppu);
-        let mut r = Reader::new(&w.buf);
+        let mut r = Reader::new(w.as_bytes());
         assert!(load_ppu(&mut r).is_ok(), "valid PPU state loads");
 
         // ly (1) + mode (1) + dot (4) + mode_len (4) + mode3_x0 (4) +
         // scx_low (1) + rendered_x (4) + 10 sprites * 6 bytes, then
         // line_sprite_count.
         let count_off = 1 + 1 + 4 + 4 + 4 + 1 + 4 + 10 * 6;
-        let mut bad = w.buf.clone();
+        let mut bad = w.as_bytes().to_vec();
         bad[count_off..count_off + 4].copy_from_slice(&11u32.to_le_bytes());
         let mut r = Reader::new(&bad);
         assert!(load_ppu(&mut r).is_err(), "11 sprites must be rejected");
 
-        let mut bad = w.buf.clone();
+        let mut bad = w.as_bytes().to_vec();
         bad[2..6].copy_from_slice(&u32::MAX.to_le_bytes()); // dot
         let mut r = Reader::new(&bad);
         assert!(load_ppu(&mut r).is_err(), "huge dot must be rejected");

@@ -156,7 +156,7 @@ impl Timers {
         self.t[i].enabled
     }
 
-    pub(crate) fn save(&self, w: &mut crate::state::Writer) {
+    pub(crate) fn save(&self, w: &mut emu_core::state::Writer) {
         for t in &self.t {
             w.u16(t.counter);
             w.u16(t.reload);
@@ -172,7 +172,7 @@ impl Timers {
         }
     }
 
-    pub(crate) fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    pub(crate) fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         for t in &mut self.t {
             t.counter = r.u16()?;
             t.reload = r.u16()?;

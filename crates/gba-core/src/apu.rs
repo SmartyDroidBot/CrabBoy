@@ -646,7 +646,7 @@ impl Apu {
         self.dsb.push(v);
     }
 
-    pub(crate) fn save(&self, w: &mut crate::state::Writer) {
+    pub(crate) fn save(&self, w: &mut emu_core::state::Writer) {
         self.sq1.save(w);
         self.sq2.save(w);
         self.wave.save(w);
@@ -666,7 +666,7 @@ impl Apu {
         w.u16(self.soundbias);
     }
 
-    pub(crate) fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    pub(crate) fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.sq1.load(r)?;
         self.sq2.load(r)?;
         self.wave.load(r)?;
@@ -872,14 +872,14 @@ impl std::fmt::Debug for Apu {
 
 // Save-state serialisation of the channel state.
 impl Envelope {
-    fn save(&self, w: &mut crate::state::Writer) {
+    fn save(&self, w: &mut emu_core::state::Writer) {
         w.u8(self.volume);
         w.u8(self.initial);
         w.bool(self.up);
         w.u8(self.period);
         w.u8(self.timer);
     }
-    fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.volume = r.u8()?;
         self.initial = r.u8()?;
         self.up = r.bool()?;
@@ -890,7 +890,7 @@ impl Envelope {
 }
 
 impl Square {
-    fn save(&self, w: &mut crate::state::Writer) {
+    fn save(&self, w: &mut emu_core::state::Writer) {
         w.u8(self.duty);
         w.u32(self.freq_timer);
         w.u16(self.freq);
@@ -905,7 +905,7 @@ impl Square {
         w.bool(self.sweep_enabled);
         w.bool(self.on);
     }
-    fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.duty = r.u8()? & 3;
         self.freq_timer = r.u32()?.max(1);
         self.freq = r.u16()? & 0x7FF;
@@ -924,7 +924,7 @@ impl Square {
 }
 
 impl Wave {
-    fn save(&self, w: &mut crate::state::Writer) {
+    fn save(&self, w: &mut emu_core::state::Writer) {
         w.bool(self.dimension);
         w.u8(self.bank);
         w.bool(self.dac_on);
@@ -936,9 +936,9 @@ impl Wave {
         w.u16(self.freq);
         w.u8(self.pos);
         w.bool(self.on);
-        w.buf.extend_from_slice(&self.ram);
+        w.raw(&self.ram);
     }
-    fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.dimension = r.bool()?;
         self.bank = r.u8()? & 1;
         self.dac_on = r.bool()?;
@@ -956,7 +956,7 @@ impl Wave {
 }
 
 impl Noise {
-    fn save(&self, w: &mut crate::state::Writer) {
+    fn save(&self, w: &mut emu_core::state::Writer) {
         w.u32(self.freq_timer);
         w.u8(self.divisor);
         w.u8(self.shift);
@@ -967,7 +967,7 @@ impl Noise {
         self.env.save(w);
         w.bool(self.on);
     }
-    fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.freq_timer = r.u32()?.max(1);
         self.divisor = r.u8()? & 7;
         self.shift = r.u8()? & 0xF;
@@ -982,12 +982,12 @@ impl Noise {
 }
 
 impl DirectSound {
-    fn save(&self, w: &mut crate::state::Writer) {
-        w.buf.extend_from_slice(&self.fifo);
+    fn save(&self, w: &mut emu_core::state::Writer) {
+        w.raw(&self.fifo);
         w.u8(self.fifo_count as u8);
         w.u8(self.fifo_read as u8);
     }
-    fn load(&mut self, r: &mut crate::state::Reader) -> Result<(), String> {
+    fn load(&mut self, r: &mut emu_core::state::Reader) -> Result<(), String> {
         self.fifo = r.array()?;
         self.fifo_count = (r.u8()? as usize).min(32);
         self.fifo_read = (r.u8()? as usize) % 32;
