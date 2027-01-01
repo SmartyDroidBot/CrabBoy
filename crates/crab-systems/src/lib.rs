@@ -133,13 +133,17 @@ pub fn load_media(
     mut media: Box<dyn Storage>,
     opts: &LoadOptions,
 ) -> Result<Box<dyn System>, String> {
+    // Read the header once so a medium that is none of ours is refused
+    // without reading more of it, feature or no feature.
+    let header = header_of(&mut *media)?;
     #[cfg(feature = "ctr")]
     if matches!(
-        ctr_fs::ImageKind::detect(&header_of(&mut *media)?),
+        ctr_fs::ImageKind::detect(&header),
         Some(ctr_fs::ImageKind::Ncsd | ctr_fs::ImageKind::Ncch)
     ) {
         return ctr_hle::Horizon::system_from_media(media);
     }
+    let _ = header;
     // Anything else is small enough to hold.
     const LIMIT: u64 = 1 << 30;
     if media.len() > LIMIT {
