@@ -291,6 +291,8 @@ pub(crate) struct IoSave {
     pub iflags: u16,
     pub ime: bool,
     pub vcount: u16,
+    pub affine_dirty: bool,
+    pub halt_requested: bool,
 }
 
 impl Io {
@@ -303,6 +305,8 @@ impl Io {
             iflags: self.iflags,
             ime: self.ime,
             vcount: self.vcount,
+            affine_dirty: self.affine_dirty,
+            halt_requested: self.halt_requested,
         }
     }
 
@@ -314,5 +318,7 @@ impl Io {
         self.iflags = s.iflags;
         self.ime = s.ime;
         self.vcount = s.vcount;
+        self.affine_dirty = s.affine_dirty;
+        self.halt_requested = s.halt_requested;
     }
 }

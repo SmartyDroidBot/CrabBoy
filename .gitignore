@@ -40,6 +40,9 @@ otp.mem
 aes_keys.txt
 keys.txt
 
+# Local reference checkout only; never part of CrabBoy
+/mgba-master/
+
 # Local tool settings
 .claude/settings.local.json
 .claude/worktrees/

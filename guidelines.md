@@ -12,20 +12,25 @@ references this file.
 ## 1. Approach
 
 - **Platform-agnostic cores.** Everything in `crates/` (`emu-core`, `gb-core`,
-  `gba-core`, the 3DS crates, `crab-systems`) must compile with no GUI, OS, or WebAssembly
-  dependencies. Frontends live only under `platforms/` (`desktop`, `cli`,
+  `gba-core`, `crab-systems`) must compile for native and
+  `wasm32-unknown-unknown` without GUI, windowing, audio-device, or
+  browser-binding dependencies. Cores must not perform file, network,
+  host-clock, or console I/O; persistence and host time are supplied by
+  frontends. Frontends live only under `platforms/` (`desktop`, `cli`,
   `wasm`) and depend on `crab-systems`, never on a core directly.
 - **Everything behind a uniform interface.** Each console implements
   `emu_core::System`; pluggable peripherals implement `emu_core::Device`.
   `crab_systems::detect`/`load_with` pick the console from the ROM header. A
   new console is a new `*-core` crate behind the same traits plus one arm in
   `crab-systems` — frontends stay unchanged.
-- **Determinism.** The emulation path is integer-only (no floats). The same
-  number of master cycles must always produce the same state on every platform
-  and in WASM. CI diffs frame hashes from x86_64, aarch64 and wasm builds.
+- **Determinism.** New emulation code must be integer-only (no floats). The
+  same number of master cycles must always produce the same state on every
+  platform and in WASM. CI diffs frame hashes from x86_64, aarch64 and wasm
+  builds. The GB APU's floating-point mixer is the one known exception and is
+  replaced with an integer path in v0.5.0.
 - **Timing changes are isolated.** CPU/PPU/timer/DMA timing is locked by unit
-  tests and, once the accuracy harness exists (`ROADMAP.md` v0.2.0), by golden
-  frames. Never mix a timing change with an unrelated feature.
+  tests, the accuracy harness (`accuracy --ci`, results in `docs/accuracy.md`)
+  and golden frames. Never mix a timing change with an unrelated feature.
 - **Pure Rust.** No C or C++ in anything that ships. Host bindings that are
   unavoidable (ALSA on Linux, WASAPI on Windows, OpenGL loading) are listed in
   the README; anything new goes on that list in the same change.
@@ -39,6 +44,10 @@ references this file.
   the Game Boy, mGBA/SameBoy as reference emulators) rather than guessing.
   Capture the verified facts as Markdown notes under `docs/<console>/` and
   delete any downloaded artifacts after extracting what is needed.
+- **Reference emulators are behavioural references only.** Do not copy or
+  mechanically translate reference code. Keep reference checkouts untracked
+  (`/mgba-master/` is gitignored), record findings as hardware behaviour in
+  `docs/`, and remove the checkout before tagging v1.0.0.
 
 ## 2. Adding a feature
 
@@ -61,8 +70,10 @@ references this file.
 - **Isolate risky changes.** Anything touching CPU/PPU/timer/DMA timing, or the
   framing/step loop, must be its own PR and its own commit — never mixed with an
   unrelated feature.
-- Keep PRs small enough to review comfortably. If a PR grows past ~400 changed
-  lines, split it unless there is a strong reason not to (say so in the PR).
+- Keep PRs small enough to review comfortably. Around 400 changed lines is the
+  default, not a hard cap: a cohesive rewrite (GB PPU FIFO, GB APU, GBA event
+  scheduler) may exceed it. Split by independently testable subsystem or
+  commit, not by arbitrary line count, and say why in the PR.
 
 ## 4. Pull requests
 
@@ -105,8 +116,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-**Accuracy suites** (required for any core change). Fetch the suites once
-with `cargo run --release -p crab-cli --bin fetch_test_roms`, then:
+**Accuracy suites** (required for any core change when the ROMs and network
+are available; CI is authoritative). Fetch the suites once with
+`cargo run --release -p crab-cli --bin fetch_test_roms`, then:
 ```sh
 cargo run --release -p crab-cli --bin accuracy -- --ci
 ```
@@ -115,8 +127,10 @@ command. A change that fixes or breaks a test updates the baseline in the
 same commit (`--update-baseline`, then `--markdown docs/accuracy.md`) and
 says so in the commit body. `--dump-failures DIR` writes the frame of every
 failing screenshot test as `DIR/<rom>.png` in the reference encoding, so it
-can be diffed against the expected image. Never regress a passing test without an
-explicit reason recorded there.
+can be diffed against the expected image. Never update a baseline merely to
+silence a regression. If ROMs or network are unavailable locally, record
+`accuracy: not run (ROMs unavailable)` in the change description and rely on
+CI; never claim a result you did not run.
 
 **Frame-hash regression** (required for any core, `crab-systems` or CLI
 change):
@@ -165,10 +179,7 @@ a `<footer>`. No line may exceed **100 characters**.
 `emu-core`, `gb-core`, `gba-core`, `systems`, `cpu`, `ppu`, `timer`, `apu`,
 `joypad`, `cartridge`, `bus`, `bios`, `dma`, `eeprom`, `rtc`, `state`, `io`,
 `irq`, `save`, `gba`, `desktop`, `cli`, `wasm`, `accuracy`, `release`, `ci`,
-`docs`, `roms`, `scripts`, `git`,
-and for the 3DS core `ctr-core`, `arm-core`, `arm11`, `arm9`, `mmu`, `mpu`,
-`gic`, `pxi`, `pica`, `dsp`, `softfloat`, `crypto`, `fs`, `nand`, `hid`,
-`lcd`, `sched`, `gdb`, `hwtests`, `3ds`.
+`docs`, `roms`, `scripts`, `git`.
 
 **Subject rules:**
 - imperative, present tense: `change`, not `changed` / `changes`

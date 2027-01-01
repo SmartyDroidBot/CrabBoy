@@ -11,9 +11,11 @@ Source: GBATEK. Offsets are within the 0x04000000 window.
 | WAITCNT | 0x204 | Wait-state control (WS0 non-sequential/sequential bits 2-4 drive the ROM timing) |
 | IME | 0x208 | Master enable |
 
-Byte reads of these registers, of VCOUNT and of the timer counters see the
-live values; the raw register file is only the backing store for registers
-without special behaviour.
+Byte and halfword accesses see the live values: byte reads of these
+registers, of VCOUNT and of the timer counters route to the live state, and
+byte writes merge into the other half of the owning halfword before dispatch
+(IF clears only the addressed byte's bits). The raw register file is only the
+backing store for registers without special behaviour.
 
 ## Display status
 

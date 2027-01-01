@@ -77,3 +77,10 @@ hashes above are unaffected by the APU.
   cycle budget are not modelled yet.
 
 These are tracked in `ROADMAP.md` under the GBA accuracy milestone.
+
+## Pending re-verification (post-v0.3.0)
+
+The v0.3.1 hotfix moved GBA HBlank status, DMA and IRQ events from the
+scanline boundary to dot 240. The commercial-ROM hashes above were recorded
+before that change and have not been regenerated locally; run them with
+user-supplied ROMs and update this file deliberately before the v1.0.0 tag.

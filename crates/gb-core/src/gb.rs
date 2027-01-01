@@ -39,13 +39,16 @@ impl Gb {
             cpu.f = 0x80;
             cpu.b = 0x00;
             cpu.c = 0x00;
-            cpu.d = 0xFF;
-            cpu.e = 0x00;
+            cpu.d = 0x00;
+            cpu.e = 0x08;
             cpu.h = 0x00;
-            cpu.l = 0x0D;
-            // KEY0: write the cartridge's CGB compatibility flag, as the boot
-            // ROM does when leaving full CGB mode.
-            bus.io[0x4C] = bus.cart.cgb_flag;
+            cpu.l = 0x7C;
+            cpu.sp = 0xFFFE;
+            // KEY0: write the cartridge's CGB compatibility flag for colour
+            // cartridges; DMG carts leave the register untouched.
+            if bus.ppu.cgb {
+                bus.io[0x4C] = bus.cart.cgb_flag;
+            }
         }
         Gb { cpu, bus }
     }
@@ -140,31 +143,6 @@ impl Gb {
 
     pub fn battery_backed(&self) -> bool {
         self.bus.cart.has_battery()
-    }
-
-    pub fn load_sram(&mut self, path: &str) {
-        use std::fs::File;
-        use std::io::Read;
-        let bytes = self.bus.cart.ram_bytes();
-        if let Ok(mut f) = File::open(path) {
-            let mut data = vec![0u8; bytes];
-            let _ = f.read(&mut data);
-            self.bus.cart.ram.copy_from_slice(&data);
-            println!("loaded SRAM from {}", path);
-        }
-    }
-
-    pub fn save_sram(&self, path: &str) {
-        use std::fs::File;
-        use std::io::Write;
-        let bytes = self.bus.cart.ram_bytes();
-        if bytes == 0 {
-            return;
-        }
-        if let Ok(mut f) = File::create(path) {
-            let _ = f.write_all(&self.bus.cart.ram);
-            println!("saved SRAM ({} bytes) to {}", bytes, path);
-        }
     }
 }
 
@@ -346,8 +324,10 @@ mod tests {
     #[test]
     fn oam_is_unreadable_while_dma_runs() {
         let mut emu = Gb::new(Cartridge::load(&[0u8; 0x8000]).unwrap());
+        emu.bus.io[0x40] = 0; // LCD off so OAM is accessible for setup
+        emu.bus.ppu.mode = 0;
         emu.bus.write(0xC000, 0x42);
-        emu.bus.write(0xFE00, 0x11);
+        emu.bus.oam[0] = 0x11;
         emu.bus.write(0xFF46, 0xC0); // DMA from $C000
         assert!(emu.bus.dma_active());
         emu.bus.step(4); // warm-up cycle: OAM is still readable
@@ -664,10 +644,11 @@ mod tests {
         assert_eq!(emu.cpu.a, 0x11, "A=$11 marks CGB hardware to the game");
         assert_eq!(emu.cpu.f, 0x80, "CGB boot leaves F=$80");
         assert_eq!(emu.cpu.c, 0x00);
-        assert_eq!(emu.cpu.d, 0xFF);
-        assert_eq!(emu.cpu.e, 0x00);
+        assert_eq!(emu.cpu.d, 0x00);
+        assert_eq!(emu.cpu.e, 0x08);
         assert_eq!(emu.cpu.h, 0x00);
-        assert_eq!(emu.cpu.l, 0x0D);
+        assert_eq!(emu.cpu.l, 0x7C);
+        assert_eq!(emu.cpu.sp, 0xFFFE);
         assert_eq!(emu.bus.io[0x4C], 0x80, "KEY0 = cart CGB flag");
     }
 

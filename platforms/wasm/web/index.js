@@ -170,6 +170,7 @@ const audio = {
   rate: 0,
   queue: [],
   queued: 0,
+  ready: false,
 };
 
 async function ensureAudio(rate) {
@@ -189,16 +190,19 @@ async function ensureAudio(rate) {
   if (ctx.audioWorklet) {
     try {
       await ctx.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
+      if (audio.ctx !== ctx) return; // superseded by a newer rate
       const node = new AudioWorkletNode(ctx, "crabboy-output", {
         outputChannelCount: [2],
       });
       node.connect(ctx.destination);
       audio.node = node;
+      audio.ready = true;
       return;
     } catch {
       // fall through to the ScriptProcessor path
     }
   }
+  if (audio.ctx !== ctx) return;
   const node = ctx.createScriptProcessor(2048, 0, 2);
   node.onaudioprocess = (e) => {
     const l = e.outputBuffer.getChannelData(0);
@@ -220,10 +224,11 @@ async function ensureAudio(rate) {
   };
   node.connect(ctx.destination);
   audio.node = node;
+  audio.ready = true;
 }
 
 function pushAudio(samples) {
-  if (!audio.ctx || state.muted || samples.length === 0) return;
+  if (!audio.ctx || !audio.ready || state.muted || samples.length === 0) return;
   if (audio.node instanceof AudioWorkletNode) {
     audio.node.port.postMessage(samples, [samples.buffer]);
   } else {
@@ -247,6 +252,7 @@ function closeAudio() {
   audio.rate = 0;
   audio.queue.length = 0;
   audio.queued = 0;
+  audio.ready = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -278,8 +284,17 @@ function fitCanvas() {
 function runFrame() {
   const { emu } = state;
   emu.run_frame();
-  const samples = emu.take_audio();
-  if (!state.fastForward) pushAudio(samples);
+  const rate = emu.audio_rate();
+  if (audio.ctx && audio.rate !== rate) {
+    // GBC double-speed switches the native sample rate mid-game. Rebuild the
+    // audio graph and drop this frame's samples rather than feeding the old
+    // rate's context.
+    ensureAudio(rate);
+    emu.take_audio();
+  } else {
+    const samples = emu.take_audio();
+    if (!state.fastForward) pushAudio(samples);
+  }
   if (emu.sram_changed()) scheduleSave();
 }
 
@@ -348,6 +363,7 @@ async function loadRom(file) {
     setStatus(`Failed to load ${file.name}: ${e}`);
     return;
   }
+  emu.set_host_time(Math.floor(Date.now() / 1000));
   if (state.emu) state.emu.free();
   state.emu = emu;
   state.title = emu.title();
@@ -420,9 +436,12 @@ function setFastForward(on) {
   updateStatus();
 }
 
-function resetEmu() {
+async function resetEmu() {
   if (!state.emu) return;
+  await flushSave();
   state.emu.reset();
+  state.accum = 0;
+  state.lastTime = performance.now();
   clearAudio();
   draw();
   setStatus("Reset");
@@ -444,7 +463,11 @@ async function quickLoad() {
   if (!data) return setStatus("No quick save for this ROM");
   try {
     emu.load_state(data);
+    await flushSave();
+    state.accum = 0;
+    state.lastTime = performance.now();
     clearAudio();
+    if (audio.ctx && audio.rate !== emu.audio_rate()) ensureAudio(emu.audio_rate());
     draw();
     setStatus("Quick save loaded");
   } catch (e) {

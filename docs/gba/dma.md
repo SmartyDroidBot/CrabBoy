@@ -1,6 +1,7 @@
 # GBA DMA — verified reference
 
-Sources: GBATEK (DMA section) and mGBA (`src/gba/dma.c`, `include/mgba/internal/gba/dma.h`).
+Sources: GBATEK (DMA section) and upstream mGBA's `src/gba/dma.c` and
+`include/mgba/internal/gba/dma.h` as a behavioural reference (not vendored).
 These notes describe what the hardware does; `gba-core/src/dma.rs` and
 `Bus::run_dma` follow them.
 
@@ -26,7 +27,7 @@ A channel's registers span `+0x0..=+0xA` (12 bytes).
 |--------|---------|
 | 15     | Enable (`DMA_ENABLE`). Start on write when timing = "Now". |
 | 14     | IRQ: request an IRQ when the transfer completes. |
-| 12-13  | Start timing: 0 = immediately, 1 = VBlank, 2 = HBlank, 3 = Special (only DMA3 valid). |
+| 12-13  | Start timing: 0 = immediately, 1 = VBlank, 2 = HBlank, 3 = Special (DirectSound FIFO refill on DMA1/DMA2; not valid on DMA3). |
 | 11     | DRQ (only DMA3; game-pak DRQ). Must be 0 for the other channels. |
 | 10     | **Width: 1 = 32-bit, 0 = 16-bit.** (`DMA_32 = 1 << 10` in pokeemerald `macro.h`.) |
 | 9      | Repeat: re-start the transfer on every frame/HBlank event. Must be 0 when timing = now. |
@@ -54,7 +55,8 @@ Address masks (mGBA):
 `DMA_SRC_MASK[] = { 0x07FFFFFE, 0x0FFFFFFE, 0x0FFFFFFE, 0x0FFFFFFE }`
 `DMA_DST_MASK[] = { 0x07FFFFFE, 0x07FFFFFE, 0x07FFFFFE, 0x0FFFFFFE }`
 
-(DMA0 is restricted to 16MB for src and dst; the others to 32MB.)
+The masks clear bit 0 and cap pointers to the 27-bit (DMA0 source/destination
+and DMA1-2 destination) or 28-bit (other pointers) address ranges.
 
 ## Count
 

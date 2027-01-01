@@ -23,8 +23,9 @@ suffix (`v0.2.0-rc.1`) are published as pre-releases and skip Pages.
 3. In `CHANGELOG.md`, rename the `[Unreleased]` section to
    `[X.Y.Z] - YYYY-MM-DD` and start a fresh empty `[Unreleased]` above it.
    The release notes are taken verbatim from that section.
-4. Update the status table in `README.md` and `docs/accuracy.md` (once the
-   harness exists) if the milestone changed what passes.
+4. Update the status table in `README.md` and regenerate `docs/accuracy.md`
+   (`accuracy --markdown docs/accuracy.md`) if the milestone changed what
+   passes.
 5. Commit: `chore: release vX.Y.Z`.
 6. Tag and push:
 
@@ -38,6 +39,10 @@ suffix (`v0.2.0-rc.1`) are published as pre-releases and skip Pages.
 8. Verify on the Releases page: six archives plus `SHA256SUMS`, and
    `sha256sum -c SHA256SUMS` passes on a downloaded set. Open the Pages URL
    and load a ROM.
+
+For the v1.0.0 release, also verify the definition of done in `ROADMAP.md`,
+delete the local `mgba-master/` reference checkout, and confirm no reference
+files appear in `git ls-files` or in any archive.
 
 Never move or delete a published tag. If a release is broken, fix forward
 with a patch version.

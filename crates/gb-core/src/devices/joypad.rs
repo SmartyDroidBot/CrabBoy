@@ -40,7 +40,7 @@ impl Joypad {
         } else {
             0x0F
         };
-        0xC0 | (buttons & dpad)
+        0xC0 | (p1 & 0x30) | (buttons & dpad)
     }
 }
 

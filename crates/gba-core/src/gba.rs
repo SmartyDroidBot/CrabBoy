@@ -28,12 +28,14 @@ pub struct Gba {
     pub(crate) line_cycles: u32,
     /// Current scanline (0..227).
     pub(crate) line: u32,
+    /// Whether the current line has passed dot 240 (HBlank entered).
+    pub(crate) line_hblank: bool,
     /// Frames completed (for save states / info).
     pub(crate) frame_count: u64,
     /// The first unrecognised BIOS SWI executed (diagnostics).
     pub last_unknown_swi: Option<u32>,
     /// Whether a real-BIOS boot runs the cold-boot intro (kept for reset).
-    cold: bool,
+    pub(crate) cold: bool,
 }
 
 impl Gba {
@@ -58,6 +60,7 @@ impl Gba {
             ppu: Ppu::new(),
             line_cycles: 0,
             line: 0x7E,
+            line_hblank: false,
             frame_count: 0,
             last_unknown_swi: None,
             cold: false,
@@ -162,9 +165,31 @@ impl Gba {
         }
         self.bus.apu.step(cycles);
         self.line_cycles += cycles;
-        while self.line_cycles >= ppu::CYCLES_PER_LINE {
-            self.line_cycles -= ppu::CYCLES_PER_LINE;
-            self.tick_line();
+        loop {
+            if !self.line_hblank && self.line_cycles >= ppu::VISIBLE_DOTS * 4 {
+                self.line_hblank = true;
+                self.enter_hblank();
+            }
+            if self.line_cycles >= ppu::CYCLES_PER_LINE {
+                self.line_cycles -= ppu::CYCLES_PER_LINE;
+                self.line_hblank = false;
+                self.tick_line();
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Start of HBlank (dot 240): set the DISPSTAT status bit, run HBlank DMA
+    /// on visible lines and raise the HBlank IRQ.
+    fn enter_hblank(&mut self) {
+        let irq_en = (self.bus.io.regs[0x04] >> 3) & 0x07;
+        self.bus.io.regs[0x04] |= 1 << 1;
+        if self.line < ppu::VISIBLE_LINES {
+            self.bus.run_dma(Timing::HBlank);
+        }
+        if irq_en & 0x02 != 0 {
+            self.bus.io.raise_irq(irq::HBLANK);
         }
     }
 
@@ -223,6 +248,7 @@ impl Gba {
         let vcount_setting = self.bus.io.regs[0x05] as u32;
         let in_vblank = (ppu::VISIBLE_LINES..ppu::LINES_PER_FRAME - 1).contains(&y);
         let vblank_flag = if in_vblank { 1 } else { 0 };
+        let vcount_flag = if y == vcount_setting { 1 << 2 } else { 0 };
 
         // Render the visible line. A reference point written since the last
         // line takes effect now.
@@ -246,22 +272,12 @@ impl Gba {
         if y == vcount_setting && irq_en & 0x04 != 0 {
             self.bus.io.raise_irq(irq::VCOUNT);
         }
-        // HBlank DMA runs on visible lines only; the HBlank IRQ fires on every
-        // line, including those of VBlank.
-        if y < ppu::VISIBLE_LINES {
-            self.bus.run_dma(Timing::HBlank);
-        }
-        if irq_en & 0x02 != 0 {
-            self.bus.io.raise_irq(irq::HBLANK);
-        }
 
-        // Write the DISPSTAT flags byte (VBlank + HBlank bits), preserving the
-        // game-written IRQ-enable bits (3-5).
-        // HBlank is set during the H-blank period of every line (visible and VBlank).
-        // In our scanline model, once tick_line runs the HBlank DMA/IRQ it is the
-        // H-blank period, so the bit stays asserted until the next line begins.
+        // Start of the new line: HBlank has ended, so clear its status bit.
+        // The VBlank and VCOUNT-match flags and the game-written IRQ enables
+        // (bits 3-5) are preserved until their own events change them.
         let enables = self.bus.io.regs[0x04] & 0x38;
-        self.bus.io.regs[0x04] = vblank_flag | (1 << 1) | enables;
+        self.bus.io.regs[0x04] = vblank_flag | vcount_flag | enables;
     }
 
     fn press_button(&mut self, button: emu_core::Button) {
@@ -453,12 +469,18 @@ impl emu_core::System for Gba {
 
     fn reset(&mut self) {
         let rom = self.bus.rom.clone();
-        *self = if self.bus.has_real_bios() {
-            let bios = std::mem::take(&mut self.bus.bios);
-            Gba::with_bios(rom, bios, self.cold)
+        let cold = self.cold;
+        let mut fresh = if self.bus.has_real_bios() {
+            let bios = self.bus.bios.clone();
+            Gba::with_bios(rom, bios, cold)
         } else {
             Gba::new(rom)
         };
+        // A console reset keeps the cartridge's battery-backed save RAM and
+        // its real-time clock; only volatile machine state starts over.
+        fresh.bus.save = std::mem::take(&mut self.bus.save);
+        fresh.bus.rtc = std::mem::take(&mut self.bus.rtc);
+        *self = fresh;
     }
 
     fn press(&mut self, button: emu_core::Button) {
@@ -531,7 +553,17 @@ impl emu_core::System for Gba {
     }
 
     fn rtc_data(&self) -> Vec<u8> {
-        Vec::new()
+        self.bus.rtc.save_state().to_vec()
+    }
+
+    fn load_rtc(&mut self, data: &[u8]) {
+        if let Ok(bytes) = <[u8; 32]>::try_from(data) {
+            self.bus.rtc.load_state(&bytes);
+        }
+    }
+
+    fn set_host_time(&mut self, unix_seconds: u64) {
+        self.bus.rtc.set_unix_time(unix_seconds);
     }
 
     fn save_state(&self) -> Vec<u8> {
@@ -843,5 +875,47 @@ mod tests {
         let real = Gba::with_bios(vec![0; 0x4000], vec![0; 0x4000], false);
         assert!(real.bus.has_real_bios());
         assert!(real.cpu.has_bios);
+    }
+
+    #[test]
+    fn reset_keeps_battery_save_and_rtc() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        gba.bus.write8(0x0E00_0000, 0x42);
+        assert_eq!(gba.save_data()[0], 0x42);
+        gba.set_host_time(1_700_000_000);
+        gba.reset();
+        assert!(gba.battery_backed(), "save type survives reset");
+        assert_eq!(gba.save_data()[0], 0x42, "save byte survives reset");
+        assert_eq!(gba.bus.rtc.unix_time(), 1_700_000_000);
+    }
+
+    #[test]
+    fn rtc_state_round_trips_through_the_system_interface() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        gba.set_host_time(1_700_000_000);
+        gba.advance(16_777_216 * 5);
+        let data = gba.rtc_data();
+        assert_eq!(data.len(), 32);
+        let mut copy = Gba::new(vec![0; 0x4000]);
+        copy.load_rtc(&data);
+        assert_eq!(copy.bus.rtc.unix_time(), 1_700_000_005);
+    }
+
+    #[test]
+    fn hblank_status_and_irq_start_at_dot_240() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        gba.bus.io.regs[0x04] = 0x10; // HBlank IRQ enable (bit 4)
+        gba.advance(956);
+        assert_eq!(gba.bus.io.regs[0x04] & 0x02, 0, "flag clear at dot 239");
+        assert_eq!(gba.bus.io.iflags() & irq::HBLANK, 0);
+        gba.advance(4);
+        assert_ne!(gba.bus.io.regs[0x04] & 0x02, 0, "flag set at dot 240");
+        assert_ne!(gba.bus.io.iflags() & irq::HBLANK, 0, "IRQ at dot 240");
+        gba.advance(ppu::CYCLES_PER_LINE - 960);
+        assert_eq!(
+            gba.bus.io.regs[0x04] & 0x02,
+            0,
+            "HBlank flag clears at the next line"
+        );
     }
 }
