@@ -35,8 +35,14 @@ pub struct Cartridge {
     pub(crate) num_rom_banks: usize,
     pub(crate) num_ram_banks: usize,
     pub(crate) rom_bank: usize,
+    /// MBC1 bank selected for the 0000-3FFF window when mode 1 is active.
+    pub(crate) rom0_bank: usize,
     pub(crate) ram_bank: usize,
     pub(crate) bank_mode: bool,
+    pub(crate) mbc1_low: u8,
+    pub(crate) mbc1_high: u8,
+    pub(crate) mbc1_wiring_mbc1m: bool,
+    pub(crate) mbc2_bank: u8,
     pub(crate) ram_enabled: bool,
     pub(crate) has_battery: bool,
     pub(crate) has_rtc: bool,
@@ -115,6 +121,11 @@ impl Cartridge {
         );
         let has_rtc = matches!(mbc_code, 0x0F | 0x10);
 
+        // A 4-bit-wired MBC1M multicart repeats its header at 0x40104.
+        let mbc1_wiring_mbc1m = mbc == MbcType::Mbc1
+            && data.len() >= 0x44000
+            && data.len() >= 0x40134
+            && data[0x104..0x134] == data[0x40104..0x40134];
         Ok(Cartridge {
             title,
             mbc,
@@ -124,8 +135,13 @@ impl Cartridge {
             num_rom_banks,
             num_ram_banks,
             rom_bank: 1,
+            rom0_bank: 0,
             ram_bank: 0,
             bank_mode: false,
+            mbc1_low: 1,
+            mbc1_high: 0,
+            mbc1_wiring_mbc1m,
+            mbc2_bank: 0,
             ram_enabled: false,
             has_battery,
             has_rtc,
@@ -215,10 +231,15 @@ impl Cartridge {
     }
 
     pub fn read(&self, addr: u16) -> u8 {
+        let num_rom_banks = self.num_rom_banks.max(1);
         match addr {
-            0x0000..=0x3FFF => self.rom.get(addr as usize).copied().unwrap_or(0xFF),
+            0x0000..=0x3FFF => {
+                let bank = self.rom0_bank % num_rom_banks;
+                let offset = bank * 0x4000 + addr as usize;
+                self.rom.get(offset).copied().unwrap_or(0xFF)
+            }
             0x4000..=0x7FFF => {
-                let bank = self.rom_bank % self.num_rom_banks.max(1);
+                let bank = self.rom_bank % num_rom_banks;
                 let offset = bank * 0x4000 + (addr as usize - 0x4000);
                 self.rom.get(offset).copied().unwrap_or(0xFF)
             }
@@ -274,12 +295,20 @@ impl Cartridge {
     }
 
     fn write_mbc2(&mut self, addr: u16, value: u8) {
-        // Address bit 8 selects the function: clear -> RAM enable, set -> ROM
-        // bank select (4-bit). This is the only MBC that lets bank 0 be selected.
-        if addr & 0x0100 != 0 {
-            self.rom_bank = (value & 0x0F) as usize % self.num_rom_banks.max(1);
-        } else {
-            self.ram_enabled = (value & 0x0F) == 0x0A;
+        // Only bit 8 selects between RAM enable (0) and ROM bank select (1);
+        // bit 12 and the other address lines must be clear for the write to
+        // reach the MBC.
+        match addr & 0x4100 {
+            0x0000 => self.ram_enabled = value & 0x0F == 0x0A,
+            0x0100 => {
+                self.mbc2_bank = value;
+                let mut bank = (value & 0x0F) as usize;
+                if bank == 0 {
+                    bank = 1;
+                }
+                self.rom_bank = bank % self.num_rom_banks.max(1);
+            }
+            _ => {}
         }
     }
 
@@ -302,34 +331,52 @@ impl Cartridge {
     }
 
     fn write_mbc1(&mut self, addr: u16, value: u8) {
-        match addr {
-            0x0000..=0x1FFF => self.ram_enabled = (value & 0x0F) == 0x0A,
-            0x2000..=0x3FFF => {
-                let mut bank = (value & 0x1F) as usize;
-                if bank == 0 {
-                    bank = 1;
-                }
-                if self.bank_mode {
-                    self.rom_bank = ((self.rom_bank & 0x60) | (bank & 0x1F)) & 0x7F;
-                } else {
-                    self.rom_bank = ((self.rom_bank & 0xE0) | bank) & 0x7F;
-                }
-                self.rom_bank %= self.num_rom_banks.max(1);
+        match addr & 0xF000 {
+            0x0000 | 0x1000 => self.ram_enabled = value & 0x0F == 0x0A,
+            0x2000 | 0x3000 => {
+                self.mbc1_low = value;
+                self.recompute_mbc1();
             }
-            0x4000..=0x5FFF => {
-                if self.bank_mode {
-                    self.ram_bank = (value & 0x03) as usize % self.num_ram_banks.max(1);
-                } else {
-                    self.rom_bank =
-                        ((self.rom_bank & 0x1F) | ((value & 0x03) as usize) << 5) & 0x7F;
-                    self.rom_bank %= self.num_rom_banks.max(1);
-                }
+            0x4000 | 0x5000 => {
+                self.mbc1_high = value;
+                self.recompute_mbc1();
             }
-            0x6000..=0x7FFF => {
+            0x6000 | 0x7000 => {
                 self.bank_mode = value & 0x01 != 0;
+                self.recompute_mbc1();
             }
             _ => {}
         }
+    }
+
+    fn recompute_mbc1(&mut self) {
+        let low = self.mbc1_low as usize;
+        let high = self.mbc1_high as usize & 0x03;
+        if self.mbc1_wiring_mbc1m {
+            let mut bank = (low & 0x0F) | (high << 4);
+            if low & 0x1F == 0 {
+                bank += 1;
+            }
+            self.rom_bank = bank;
+            self.ram_bank = 0;
+            self.rom0_bank = if self.bank_mode { high << 4 } else { 0 };
+        } else {
+            let mut bank = (low & 0x1F) | (high << 5);
+            if bank & 0x1F == 0 {
+                bank += 1;
+            }
+            self.rom_bank = bank;
+            if self.bank_mode {
+                self.ram_bank = high;
+                self.rom0_bank = high << 5;
+            } else {
+                self.ram_bank = 0;
+                self.rom0_bank = 0;
+            }
+        }
+        self.rom_bank %= self.num_rom_banks.max(1);
+        self.rom0_bank %= self.num_rom_banks.max(1);
+        self.ram_bank %= self.num_ram_banks.max(1);
     }
 
     fn write_mbc3(&mut self, addr: u16, value: u8) {

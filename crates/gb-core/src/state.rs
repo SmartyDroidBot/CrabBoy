@@ -210,6 +210,11 @@ fn save_cartridge(w: &mut Writer, c: &Cartridge) {
     w.u8(c.rtc_latch);
     w.u32(c.rtc_cycles);
     w.bool(c.sram_dirty);
+    w.u32(c.rom0_bank as u32);
+    w.u8(c.mbc1_low);
+    w.u8(c.mbc1_high);
+    w.bool(c.mbc1_wiring_mbc1m);
+    w.u8(c.mbc2_bank);
 }
 
 fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
@@ -233,6 +238,11 @@ fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
     let rtc_latch = r.u8()?;
     let rtc_cycles = r.u32()?;
     let sram_dirty = r.bool()?;
+    let rom0_bank = r.u32()? as usize;
+    let mbc1_low = r.u8()?;
+    let mbc1_high = r.u8()?;
+    let mbc1_wiring_mbc1m = r.bool()?;
+    let mbc2_bank = r.u8()?;
     if rom.len() < 0x150 {
         return Err("save state cartridge ROM is too short".to_string());
     }
@@ -248,8 +258,13 @@ fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
         num_rom_banks,
         num_ram_banks,
         rom_bank,
+        rom0_bank,
         ram_bank,
         bank_mode,
+        mbc1_low,
+        mbc1_high,
+        mbc1_wiring_mbc1m,
+        mbc2_bank,
         ram_enabled,
         has_battery,
         has_rtc,
