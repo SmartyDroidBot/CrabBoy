@@ -50,14 +50,30 @@ pub const VECTOR_ABT_DATA: u32 = 0x0000_0010;
 pub const VECTOR_IRQ: u32 = 0x0000_0018;
 pub const VECTOR_FIQ: u32 = 0x0000_001C;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MemAccess {
-    ReadByte,
-    ReadHalf,
-    ReadWord,
-    WriteByte,
-    WriteHalf,
-    WriteWord,
+/// Evaluate an ARM/Thumb condition code against the CPSR flags.
+#[inline]
+pub(crate) fn cond_holds(cpu: &Cpu, cond: u32) -> bool {
+    let n = cpu.cpsr & flag::N != 0;
+    let z = cpu.cpsr & flag::Z != 0;
+    let c = cpu.cpsr & flag::C != 0;
+    let v = cpu.cpsr & flag::V != 0;
+    match cond {
+        0x0 => z,            // EQ
+        0x1 => !z,           // NE
+        0x2 => c,            // CS
+        0x3 => !c,           // CC
+        0x4 => n,            // MI
+        0x5 => !n,           // PL
+        0x6 => v,            // VS
+        0x7 => !v,           // VC
+        0x8 => c && !z,      // HI
+        0x9 => !c || z,      // LS
+        0xA => n == v,       // GE
+        0xB => n != v,       // LT
+        0xC => !z && n == v, // GT
+        0xD => z || n != v,  // LE
+        _ => true,           // AL
+    }
 }
 
 /// Memory interface the CPU decoders use. Implementations own the address
