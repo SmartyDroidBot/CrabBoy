@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Dropped the Mooneye test suites from the accuracy benchmark; the tracked
+  suites are now blargg, dmg-acid2/cgb-acid2, Mealybug, SameSuite and
+  jsmolka.
+
 ## [1.0.0] - 2027-01-01
 
 First feature-complete, playability-focused release: Game Boy, Game Boy

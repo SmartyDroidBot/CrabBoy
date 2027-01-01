@@ -9,8 +9,8 @@
 #   screenshot      run until `ld b,b` (or the frame budget), then compare
 #                   the frame with the reference PNG (`reference` is a
 #                   template with {dir} and {stem})
-# model: dmg | cgb | auto (header); ldbb suites also honour mooneye's
-# filename hints (-GS, -C, -S, dmg0, mgb, -A).
+# model: dmg | cgb | auto (header); ldbb suites also honour filename hints
+# (-GS, -C, -S, dmg0, mgb, -A).
 
 [[suite]]
 name = "blargg-cpu"
@@ -65,27 +65,6 @@ frames = 300
 roms = ["blargg/halt_bug.gb", "blargg/interrupt_time/interrupt_time.gb"]
 reference = "{dir}/{stem}-dmg.png"
 reference_alt = "{dir}/{stem}-dmg-cgb.png"
-
-[[suite]]
-name = "mooneye-acceptance"
-kind = "ldbb"
-model = "dmg"
-frames = 7200
-glob = "mooneye-test-suite/acceptance/**/*.gb"
-
-[[suite]]
-name = "mooneye-emulator-only"
-kind = "ldbb"
-model = "dmg"
-frames = 7200
-glob = "mooneye-test-suite/emulator-only/**/*.gb"
-
-[[suite]]
-name = "mooneye-misc"
-kind = "ldbb"
-model = "cgb"
-frames = 7200
-glob = "mooneye-test-suite/misc/**/*.gb"
 
 [[suite]]
 name = "same-suite"

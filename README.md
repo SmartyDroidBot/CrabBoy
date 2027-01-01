@@ -20,7 +20,7 @@ platforms/
                    (accuracy, fetch_test_roms, gba-diag, gba-disasm, ...)
   wasm/            wasm-bindgen bindings and the browser demo (web/)
 docs/
-  accuracy.md      Generated accuracy suite results (current baseline 172/313)
+  accuracy.md      Generated accuracy suite results (current baseline 73/202)
   provenance.md    Source map and porting record for each emulated subsystem
   gba/             Hardware notes (boot, BIOS, DMA, I/O, RTC) and pinned
                    verification runs
@@ -50,11 +50,10 @@ suites and reaches the Pokémon Emerald and Ruby title screens and menus
 (`docs/gba/verification.md` lists the pinned frames). Known gaps: cartridge
 prefetch and precise wait states, the OBJ cycle budget, mosaic corner cases.
 
-The Game Boy CPU is stepped per M-cycle: blargg's cpu_instrs, instr_timing,
-mem_timing, mem_timing-2 and halt_bug pass, as do every non-skipped mooneye
-acceptance (66/66), emulator-only (28/28) and misc (5/5) test. dmg-acid2 and
-cgb-acid2 pass, and mooneye's PPU timing tests are 12/12. Current accuracy is
-172/313 overall (`docs/accuracy.md` records the full suite results).
+The Game Boy CPU is stepped per M-cycle and passes blargg's cpu_instrs,
+instr_timing, mem_timing, mem_timing-2 and halt_bug. dmg-acid2 and cgb-acid2
+pass. Accuracy suites currently tracked (`docs/accuracy.md`) are blargg,
+dmg-acid2/cgb-acid2, Mealybug, SameSuite and jsmolka.
 
 New emulation code is integer-only and deterministic. CI gates on build,
 tests, clippy, formatting and x86_64/aarch64/wasm frame determinism; the
@@ -153,7 +152,7 @@ is credited here rather than in individual commits.
 - **GBA timing** is approximate: no cartridge prefetch buffer, no
   sequential/non-sequential distinction, DMA does not stall the CPU.
 - **Game Boy PPU** now renders through a dot-driven FIFO/fetcher ported
-  from SameBoy: dmg-acid2, cgb-acid2 and mooneye `ppu/` pass, and Mealybug is
+  from SameBoy: dmg-acid2 and cgb-acid2 pass, and Mealybug is
   15/32 DMG and 19/32 CGB. The remaining failures are LCDC mid-line
   enable/disable and WX/WY window-change timing, plus a few CGB tile-select
   variants.
