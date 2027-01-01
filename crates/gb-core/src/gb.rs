@@ -225,11 +225,7 @@ impl emu_core::System for Gb {
         let mut buf = std::mem::take(&mut self.bus.apu.buffer);
         // Frontends bound their own latency; only guard against a caller that
         // never drains by keeping the newest second of audio.
-        let cap = self.audio_rate() as usize * 2;
-        if buf.samples.len() > cap {
-            let excess = buf.samples.len() - cap;
-            buf.samples.drain(..excess);
-        }
+        buf.keep_newest(self.audio_rate() as usize * 2);
         buf
     }
 

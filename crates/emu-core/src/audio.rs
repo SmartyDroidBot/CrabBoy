@@ -27,6 +27,16 @@ impl AudioBuffer {
     pub fn clear(&mut self) {
         self.samples.clear();
     }
+
+    /// Drop the oldest samples so at most `max_samples` values remain.
+    /// Cores call this on drain to bound the backlog of a caller that never
+    /// consumes audio.
+    pub fn keep_newest(&mut self, max_samples: usize) {
+        if self.samples.len() > max_samples {
+            let excess = self.samples.len() - max_samples;
+            self.samples.drain(..excess);
+        }
+    }
 }
 
 impl Default for AudioBuffer {
