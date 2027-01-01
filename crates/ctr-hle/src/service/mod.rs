@@ -10,13 +10,26 @@
 //! with success and zeros and logs each command once, or stops the process
 //! when the console is strict.
 
+pub mod ac;
+pub mod act;
+pub mod am;
 pub mod apt;
+pub mod boss;
+pub mod cecd;
 pub mod cfg;
 pub mod dsp;
+pub mod frd;
 pub mod fs;
 pub mod gsp;
 pub mod hid;
 pub mod ldr_ro;
+pub mod ndm;
+pub mod ptm;
+pub mod simple;
+pub mod table;
+#[cfg(test)]
+pub mod testing;
+pub mod y2r;
 
 use crate::horizon::Horizon;
 use crate::ipc::{Reply, Request};
@@ -170,6 +183,11 @@ pub fn canonical(name: &str) -> &str {
         "APT:A" | "APT:S" | "APT:U" => "APT",
         "cfg:u" | "cfg:s" | "cfg:i" => "cfg",
         "hid:USER" | "hid:SPVR" => "hid",
+        "qtm:u" | "qtm:s" | "qtm:sp" => "qtm",
+        "ac:u" | "ac:i" => "ac:u",
+        "act:u" | "act:a" => "act:u",
+        "frd:u" | "frd:a" => "frd:u",
+        "boss:U" | "boss:P" => "boss:U",
         other => other,
     }
 }
@@ -186,6 +204,24 @@ pub fn standard(name: &str) -> Option<Box<dyn Service>> {
         "gsp::Lcd" => gsp::lcd(),
         "ldr:ro" => ldr_ro::service(),
         "hid" => Box::new(hid::Hid::default()),
+        "ndm:u" => Box::new(ndm::Ndm::default()),
+        "ptm:u" => Box::new(ptm::Ptm::default()),
+        "ac:u" => Box::new(ac::Ac::default()),
+        "act:u" => Box::new(act::Act::default()),
+        "am:app" => Box::new(am::Am),
+        "boss:U" => Box::new(boss::Boss::default()),
+        "cecd:u" => Box::new(cecd::Cecd::default()),
+        "frd:u" => Box::new(frd::Frd::default()),
+        "y2r:u" => Box::new(y2r::Y2r::default()),
+        "news:u" => simple::news(),
+        "nim:aoc" => simple::nim_aoc(),
+        "dlp:SRVR" => simple::dlp_server(),
+        "dlp:FKCL" => simple::dlp_fake_client(),
+        "qtm" => simple::qtm(),
+        "pxi:dev" => simple::pxi_dev(),
+        "$hioFIO" => simple::host_io("$hioFIO"),
+        "$hostio0" => simple::host_io("$hostio0"),
+        "$hostio1" => simple::host_io("$hostio1"),
         _ => return None,
     })
 }
