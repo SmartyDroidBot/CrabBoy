@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
 - `docs/provenance.md` records the source map for every emulated subsystem.
 
 ### Changed
+- CI is now playability-first: build, tests, clippy, formatting, wasm and
+  frame determinism gate the build, while the accuracy suites are published
+  as an informational report with an uploaded artifact. The MSRV job and the
+  blocking baseline comparison were removed.
 - GBA HBlank status, IRQ and DMA events now fire at dot 240 instead of the
   start of the next scanline; DISPSTAT reports the VCOUNT-match flag.
 - Shared implementations replace duplicated core and tooling logic: the

@@ -56,10 +56,11 @@ acceptance (66/66), emulator-only (28/28) and misc (5/5) test. dmg-acid2 and
 cgb-acid2 pass, and mooneye's PPU timing tests are 12/12. Current accuracy is
 172/313 overall (`docs/accuracy.md` records the full suite results).
 
-New emulation code is integer-only and deterministic. The remaining GB APU
-floating-point mixer is scheduled for replacement in v0.5.0; until then CI
-checks that x86_64, aarch64 and wasm builds produce bit-identical frames for
-the smoke-test ROMs. Reference ports are recorded in `docs/provenance.md`.
+New emulation code is integer-only and deterministic. CI gates on build,
+tests, clippy, formatting and x86_64/aarch64/wasm frame determinism; the
+accuracy suites are published as a report (`docs/accuracy.md`) so known
+inaccuracies stay visible without blocking releases. Reference ports are
+recorded in `docs/provenance.md`.
 
 ## Download
 

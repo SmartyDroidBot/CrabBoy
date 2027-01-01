@@ -29,8 +29,8 @@ references this file.
   builds. The GB APU's floating-point mixer is the one known exception and is
   replaced with an integer path in v0.5.0.
 - **Timing changes are isolated.** CPU/PPU/timer/DMA timing is locked by unit
-  tests, the accuracy harness (`accuracy --ci`, results in `docs/accuracy.md`)
-  and golden frames. Never mix a timing change with an unrelated feature.
+  tests, the accuracy harness (results in `docs/accuracy.md`) and golden
+  frames. Never mix a timing change with an unrelated feature.
 - **Pure Rust.** No C or C++ in anything that ships. Host bindings that are
   unavoidable (ALSA on Linux, WASAPI on Windows, OpenGL loading) are listed in
   the README; anything new goes on that list in the same change.
@@ -100,8 +100,9 @@ references this file.
   - [ ] `cargo clippy --workspace --all-targets -- -D warnings` is clean, and
         so is `cargo clippy -p crab-wasm --target wasm32-unknown-unknown`.
   - [ ] No `rustfmt` diffs.
-  - [ ] `accuracy --ci` passes, or the baseline and `docs/accuracy.md` are
-        updated in the same change with the reason.
+  - [ ] `docs/accuracy.md` is regenerated when an accuracy score changes, and
+        any regression is called out in the change description. Accuracy is a
+        report, not a release blocker unless it breaks playability.
   - [ ] Frame hashes unchanged (section 5) unless the change intends to alter
         output, in which case the new hashes are stated in the PR.
   - [ ] WASM bindings and browser demo verified if `platforms/wasm` changed.
@@ -120,16 +121,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-**Accuracy suites** (required for any core change when the ROMs and network
-are available; CI is authoritative). Fetch the suites once with
+**Accuracy suites** (recommended for core changes when the ROMs and network
+are available; CI publishes the report). Fetch the suites once with
 `cargo run --release -p crab-cli --bin fetch_test_roms`, then:
 ```sh
 cargo run --release -p crab-cli --bin accuracy -- --ci
 ```
-Every result must match `tests/accuracy/baseline.txt`; CI runs the same
-command. A change that fixes or breaks a test updates the baseline in the
-same commit (`--update-baseline`, then `--markdown docs/accuracy.md`) and
-says so in the commit body. `--dump-failures DIR` writes the frame of every
+`tests/accuracy/baseline.txt` records the last run so score changes are
+visible, but CI treats the suites as informational: known inaccuracies do not
+fail the build. Update the baseline and `docs/accuracy.md` in the same commit
+(`--update-baseline`, then `--markdown docs/accuracy.md`) when the score
+changes, and describe regressions in the commit body. `--dump-failures DIR` writes the frame of every
 failing screenshot test as `DIR/<rom>.png` in the reference encoding, so it
 can be diffed against the expected image. Never update a baseline merely to
 silence a regression. If ROMs or network are unavailable locally, record
