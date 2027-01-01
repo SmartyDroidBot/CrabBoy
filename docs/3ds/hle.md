@@ -221,8 +221,17 @@ fs, service); code notes details of an area only when its flag is set, and
 `ctr-diag --trace=gx,irq` sets them. Every registered service hears of each
 vertical blank through `Service::vblank`.
 
+## Installing a service from the frontend
+
+`Horizon::install_service(name, service)` replaces the service registered
+under `name` (or registers it); connections and scheduled events then reach
+the new one. The Teak DSP backend (`service::dsp::TeakDsp`) is installed this
+way; the default `dsp::DSP` keeps the null backend so pinned frames stay
+deterministic.
+
 ## Not yet
 
-The second application core, `ldr:ro` (CRO modules), the GPU drawing what
-command lists ask (the `pica` pipeline), the DSP running its firmware, most
-other services. See the H milestones in `overview.md`.
+The second application core, applets (software keyboard, error dialog, Mii
+selector), the DSP firmware as the default backend, and services beyond the
+catalogue in `services.md`. The CRO linker, GPU command-list drawing and the
+Teak DSP backend exist. See the H milestones in `overview.md`.

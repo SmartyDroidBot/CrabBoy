@@ -304,6 +304,21 @@ impl Horizon {
         index
     }
 
+    /// Install `service` under `name`, replacing whatever answered there
+    /// before (for example a DSP backend chosen by the frontend). Later
+    /// connections and scheduled events reach the new service.
+    pub fn install_service(&mut self, name: &str, service: Box<dyn Service>) {
+        let key = service::canonical(name);
+        match self.registry.get(key) {
+            Some(&index) => {
+                self.services[index] = service;
+            }
+            None => {
+                self.register(key, service);
+            }
+        }
+    }
+
     fn session(&mut self, service: usize, object: u32) -> Handle {
         self.kernel
             .create_handle(Object::Session { service, object })

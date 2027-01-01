@@ -90,3 +90,44 @@ pub fn run_for(h: &mut Horizon, cycles: u64) {
         h.step();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Services that can answer on a bare test console without a session of
+    /// their own or files behind them.
+    const SERVICES: &[&str] = &[
+        "APT", "gsp::Gpu", "gsp::Gpu", "gsp::Lcd", "hid:USER", "cfg:u", "dsp::DSP", "ndm:u",
+        "ptm:u", "ac:u", "act:u", "am:app", "boss:U", "cecd:u", "frd:u", "y2r:u", "news:u",
+        "nim:aoc", "dlp:SRVR", "dlp:FKCL", "qtm:u", "pxi:dev", "ldr:ro", "srv:",
+    ];
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(96))]
+
+        /// Arbitrary command words never panic a service or stop the process.
+        #[test]
+        fn arbitrary_ipc_requests_never_panic(
+            service in proptest::sample::select(SERVICES.to_vec()),
+            command in any::<u16>(),
+            words in proptest::collection::vec(any::<u32>(), 0..8),
+        ) {
+            let mut h = console();
+            let session = connect(&mut h, service);
+            let mut request = vec![(command as u32) << 16];
+            request.extend(words);
+            let _ = send(&mut h, session, &request);
+            prop_assert!(h.fatal.is_none(), "service {service} stopped: {:?}", h.fatal);
+        }
+
+        /// Arbitrary service names resolve to a stub, never a panic.
+        #[test]
+        fn arbitrary_service_names_connect(name in "[A-Za-z0-9:_$]{0,24}") {
+            let mut h = console();
+            let _ = connect(&mut h, &name);
+            prop_assert!(h.fatal.is_none());
+        }
+    }
+}

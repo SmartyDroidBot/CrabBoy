@@ -14,3 +14,6 @@ arm-core = { workspace = true }
 ctr-core = { workspace = true }
 pica = { workspace = true }
 teak-dsp = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"

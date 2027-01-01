@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- High-level mode hardening (phase P3): property tests dispatch 96 arbitrary
+  IPC requests per run to every table-driven service and connect arbitrary
+  service names, asserting no panic and no fatal stop; `Horizon::install_service`
+  lets the frontend replace a service (used by the Teak DSP backend);
+  `docs/3ds/hle.md` now records service installation and the remaining limits.
 - Software PICA200 fog (phase P2): `pica::fog` applies linear and LUT fog
   after the texture combiners with Z flip and the `fixed1.4.11` slope and
   offset; the command processor stores the 128-entry fog LUT written through
