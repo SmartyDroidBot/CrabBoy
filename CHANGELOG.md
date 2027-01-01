@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Peripheral services (phase P8): `mic:u`, `ir:u`/`ir:s` and `cam:u` in
+  `ctr-hle::service::peripherals` keep and read back their settings, hand
+  out never-signalled events and report no input, with tests through the
+  service console.
+- Hardware renderer shell (phase P7): `gpu-wgpu::WgpuRenderer::new_headless`
+  creates a wgpu device and render pipeline from the placeholder ubershader
+  on the noop backend, validates display/vertex spans through `GpuSource`,
+  draws the placeholder triangle per present and tracks frames/presents;
+  tested headlessly in CI.
+- Texture pack table (phase P9): `pica::pack` hashes textures with FNV-1a
+  and stores validated RGBA8 replacements by hash, with unit tests; applying
+  replacements during sampling is still open.
 - ARM JIT ALU blocks (phase P6): `arm-jit` gains `compile_arm_alu`/`run`,
   translating straight-line ARM data-processing immediate blocks (AND, EOR,
   SUB, ADD, CMP, CMN, ORR, MOV, MVN with optional S) into Cranelift IR with

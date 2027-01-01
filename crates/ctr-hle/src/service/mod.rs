@@ -24,6 +24,7 @@ pub mod gsp;
 pub mod hid;
 pub mod ldr_ro;
 pub mod ndm;
+pub mod peripherals;
 pub mod ptm;
 pub mod simple;
 pub mod table;
@@ -213,6 +214,9 @@ pub fn standard(name: &str) -> Option<Box<dyn Service>> {
         "cecd:u" => Box::new(cecd::Cecd::default()),
         "frd:u" => Box::new(frd::Frd::default()),
         "y2r:u" => Box::new(y2r::Y2r::default()),
+        "mic:u" => Box::new(peripherals::Mic::default()),
+        "ir:u" | "ir:s" => Box::new(peripherals::Ir::default()),
+        "cam:u" => Box::new(peripherals::Cam::default()),
         "news:u" => simple::news(),
         "nim:aoc" => simple::nim_aoc(),
         "dlp:SRVR" => simple::dlp_server(),

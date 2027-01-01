@@ -264,6 +264,14 @@ unchanged. `FOG_LUT_INDEX` selects the entry; each write to
 `FOG_LUT_DATA0..7` stores one word and advances the index (wrapping at 128).
 Gas (mode 7) and reserved modes are not modelled and leave the colour alone.
 
+## Texture packs (`pica::pack`)
+
+A `TexturePack` maps FNV-1a hashes of a texture's bytes to RGBA8
+`Replacement` images; invalid pixel buffers are refused, texel lookups clamp
+to the image, and identical bytes give identical keys on every host. The
+table is core data (no file I/O); reading pack files and wiring replacements
+into the texture units is frontend work that is still open.
+
 ## Not started
 
-Fragment lighting.
+Fragment lighting; texture packs are not yet applied to sampling.

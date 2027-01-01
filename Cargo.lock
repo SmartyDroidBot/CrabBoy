@@ -2410,6 +2410,7 @@ version = "0.3.0"
 dependencies = [
  "emu-core",
  "naga 27.0.3",
+ "pollster",
  "wgpu 27.0.1",
 ]
 

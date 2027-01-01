@@ -47,6 +47,9 @@ The game's exheader lists 33 services. Each one, and what it answers:
 | `cecd:u` | `cecd.rs` | Box files a title writes (by program id and path type) read back for the life of the console; messages never arrive (ReadMessage fails, not found 0xD8810BFA); the daemon is idle; its two events never fire |
 | `frd:u` | `frd.rs` | Not logged in, not online; no principal id or friend code yet; screen name "CrabBoy"; profile USA/English; playing this program; an empty friend list and empty records for any friend asked about; Login and the server requests signal their event and fail (0xD8A0C7F8) |
 | `y2r:u` | `y2r.rs` | The converter in full, below |
+| `mic:u` | `peripherals.rs` | Microphone: sampling flag, gain, power, clamp and IIR filter settings read back; its event never fires; nothing is recorded |
+| `ir:u`, `ir:s` | `peripherals.rs` | Infrared: initialized, bit rate reads back, transfers send and receive nothing, send state 0 |
+| `cam:u` | `peripherals.rs` | Cameras: never busy, receiving finishes at once, transfer lines/bytes, trimming and exposure settings read back, max lines 240 and max bytes 16 MiB; capture events never fire |
 | `news:u` | `simple.rs` | Notifications are accepted and go nowhere; there are none |
 | `nim:aoc` | `simple.rs` | Initialised; balance and support code 0 |
 | `dlp:SRVR` | `simple.rs` | Not a Download Play child (IsChild 0); a server nobody joins |

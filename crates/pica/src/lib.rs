@@ -15,6 +15,7 @@ pub mod framebuffer;
 pub mod geometry;
 pub mod memory;
 pub mod num;
+pub mod pack;
 pub mod pipeline;
 pub mod raster;
 pub mod regs;

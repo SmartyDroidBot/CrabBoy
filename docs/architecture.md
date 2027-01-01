@@ -46,10 +46,13 @@ architecture.rs` checks the manifests.
   backends and requires identical registers and CPSR. Memory, branches,
   Thumb, VFP and the rest of ARMv6K are still interpreter-only.
 - **Hardware renderer** (`gpu-wgpu`): consumes the decoded command stream
-  from `emu_core::gpu::GpuSource` and validates shaders through `naga` with
-  no GPU present, so CI checks shader generation headlessly. The software
-  renderer in `pica` stays the accuracy reference; hardware output is
-  compared against it in phase P7.
+  from `emu_core::gpu::GpuSource`. `WgpuRenderer::new_headless` builds the
+  full wgpu device, shader module and render pipeline on the noop backend
+  (enabled with the `noop` feature), so CI exercises pipeline creation and
+  frame walking without a GPU; `Renderer::render` validates target spans
+  through `GpuSource` and draws the placeholder ubershader triangle for
+  each present. Real-backend selection and specialised PICA pipelines remain
+  open. The software renderer in `pica` stays the accuracy reference.
 - **Audio, storage, input, clock, networking**: frontends poll
   `System::take_audio`, supply `Storage` implementations, inject input
   through `press`/`release`/`set_axis`/`set_touch`/`set_motion` and seed the
