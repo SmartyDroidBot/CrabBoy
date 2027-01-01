@@ -6,7 +6,8 @@ the hashes deliberately when a change is meant to alter rendering, and say so
 in the commit.
 
 ```sh
-cargo build --release -p crab-cli --bin gba-diag
+# Tracing is opt-in; gba-diag requires the gba-trace feature.
+cargo build --release -p crab-cli --features gba-trace --bin gba-diag
 target/release/gba-diag "<rom>" <frames> <interval> --frame-hash [--input=START@F,!START@F+20]
 target/release/gba-diag "<rom>" <frames> <frames> --dump-frame=out.png --dump-frame-at=<frame>
 ```
