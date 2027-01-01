@@ -22,6 +22,9 @@ gba_bios.bin
 iwram_dump.bin
 **/*.bin
 
+# Local reference checkout only; never part of CrabBoy
+/mgba-master/
+
 # Local tool settings
 .claude/settings.local.json
 
