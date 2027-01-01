@@ -22,6 +22,8 @@ pub struct Settings {
     pub frame_skip_threshold_ms: u16,
     /// Render and replay screen with integer scaling when possible.
     pub integer_scaling: bool,
+    /// Use linear (smooth) texture filtering instead of nearest-neighbour.
+    pub linear_filter: bool,
     pub fullscreen: bool,
     /// Enable periodic snapshots for hold-to-rewind.
     pub rewind_enabled: bool,
@@ -50,6 +52,7 @@ impl Default for Settings {
             fast_forward_multiplier: 4,
             frame_skip_threshold_ms: 120,
             integer_scaling: false,
+            linear_filter: false,
             fullscreen: false,
             rewind_enabled: true,
             rewind_seconds: 30,
@@ -176,6 +179,7 @@ impl Settings {
             self.frame_skip_threshold_ms.to_string(),
         );
         push("integer_scaling", self.integer_scaling.to_string());
+        push("linear_filter", self.linear_filter.to_string());
         push("fullscreen", self.fullscreen.to_string());
         push("rewind_enabled", self.rewind_enabled.to_string());
         push("rewind_seconds", self.rewind_seconds.to_string());
@@ -238,6 +242,7 @@ impl Settings {
                     }
                 }
                 "integer_scaling" => s.integer_scaling = parse_bool(&value),
+                "linear_filter" => s.linear_filter = parse_bool(&value),
                 "fullscreen" => s.fullscreen = parse_bool(&value),
                 "rewind_enabled" => s.rewind_enabled = parse_bool(&value),
                 "rewind_seconds" => {
