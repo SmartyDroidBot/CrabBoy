@@ -89,14 +89,14 @@ impl Cartridge {
         let ram_size_code = data[0x149];
         let num_ram_banks = match ram_size_code {
             0x00 => 0,
-            0x01 => 0,
-            0x02 => 1,
+            0x01 | 0x02 => 1,
             0x03 => 4,
             0x04 => 16,
             0x05 => 8,
             _ => 0,
         };
         let ram_bytes = match ram_size_code {
+            0x01 => 0x800,
             0x02 => 0x2000,
             0x03 => 0x8000,
             0x04 => 0x20000,
@@ -216,7 +216,7 @@ impl Cartridge {
 
     pub fn read(&self, addr: u16) -> u8 {
         match addr {
-            0x0000..=0x3FFF => self.rom[addr as usize],
+            0x0000..=0x3FFF => self.rom.get(addr as usize).copied().unwrap_or(0xFF),
             0x4000..=0x7FFF => {
                 let bank = self.rom_bank % self.num_rom_banks.max(1);
                 let offset = bank * 0x4000 + (addr as usize - 0x4000);
@@ -249,8 +249,17 @@ impl Cartridge {
             MbcType::Mbc3 | MbcType::Mbc5 => self.ram_bank,
             _ => 0,
         };
-        let offset = bank * 0x2000 + (addr as usize - 0xA000);
+        let offset = self.ram_offset(bank, addr);
         self.ram.get(offset).copied().unwrap_or(0xFF)
+    }
+
+    /// Offset into the cartridge RAM for a bank and CPU address. Bank size is
+    /// derived from the RAM size so 2 KiB parts mirror correctly.
+    fn ram_offset(&self, bank: usize, addr: u16) -> usize {
+        let banks = self.num_ram_banks.max(1);
+        let bank_size = self.ram.len() / banks;
+        let bank = bank % banks;
+        bank * bank_size + (addr as usize - 0xA000) % bank_size.max(1)
     }
 
     pub fn write(&mut self, addr: u16, value: u8) {
@@ -378,7 +387,7 @@ impl Cartridge {
             MbcType::Mbc3 | MbcType::Mbc5 => self.ram_bank,
             _ => 0,
         };
-        let offset = bank * 0x2000 + (addr as usize - 0xA000);
+        let offset = self.ram_offset(bank, addr);
         if let Some(slot) = self.ram.get_mut(offset) {
             *slot = value;
             self.sram_dirty = true;
@@ -561,5 +570,31 @@ mod tests {
         assert_eq!(cart.read_ram(0xA000), 0x7E);
         cart.write(0x4000, 0x03);
         assert_eq!(cart.read_ram(0xA000), 0, "different RAM bank");
+    }
+
+    #[test]
+    fn two_kib_sram_is_present_and_mirrors() {
+        let rom = make_rom(0x03, 0x01); // MBC1+RAM+BATTERY, 2 KiB SRAM
+        let mut cart = Cartridge::load(&rom).unwrap();
+        assert_eq!(cart.ram_bytes(), 0x800);
+        assert_eq!(cart.num_ram_banks, 1);
+        cart.write(0x0000, 0x0A);
+        cart.write_ram(0xA005, 0x42);
+        assert_eq!(cart.read_ram(0xA005), 0x42);
+        assert_eq!(cart.read_ram(0xA805), 0x42, "2 KiB SRAM mirrors at 0x800");
+        assert_eq!(cart.read_ram(0xB005), 0x42, "and at 0x1000");
+        cart.write_ram(0xB805, 0x99);
+        assert_eq!(cart.read_ram(0xA005), 0x99);
+    }
+
+    #[test]
+    fn short_rom_reads_open_bus_without_panicking() {
+        let mut rom = vec![0u8; 0x150];
+        rom[0x147] = 0x00;
+        let cart = Cartridge::load(&rom).unwrap();
+        assert_eq!(cart.read(0x0000), 0);
+        assert_eq!(cart.read(0x014F), 0);
+        assert_eq!(cart.read(0x0150), 0xFF);
+        assert_eq!(cart.read(0x4000), 0xFF);
     }
 }

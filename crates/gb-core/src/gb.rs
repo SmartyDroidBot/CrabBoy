@@ -141,31 +141,6 @@ impl Gb {
     pub fn battery_backed(&self) -> bool {
         self.bus.cart.has_battery()
     }
-
-    pub fn load_sram(&mut self, path: &str) {
-        use std::fs::File;
-        use std::io::Read;
-        let bytes = self.bus.cart.ram_bytes();
-        if let Ok(mut f) = File::open(path) {
-            let mut data = vec![0u8; bytes];
-            let _ = f.read(&mut data);
-            self.bus.cart.ram.copy_from_slice(&data);
-            println!("loaded SRAM from {}", path);
-        }
-    }
-
-    pub fn save_sram(&self, path: &str) {
-        use std::fs::File;
-        use std::io::Write;
-        let bytes = self.bus.cart.ram_bytes();
-        if bytes == 0 {
-            return;
-        }
-        if let Ok(mut f) = File::create(path) {
-            let _ = f.write_all(&self.bus.cart.ram);
-            println!("saved SRAM ({} bytes) to {}", bytes, path);
-        }
-    }
 }
 
 impl emu_core::System for Gb {
@@ -346,8 +321,10 @@ mod tests {
     #[test]
     fn oam_is_unreadable_while_dma_runs() {
         let mut emu = Gb::new(Cartridge::load(&[0u8; 0x8000]).unwrap());
+        emu.bus.io[0x40] = 0; // LCD off so OAM is accessible for setup
+        emu.bus.ppu.mode = 0;
         emu.bus.write(0xC000, 0x42);
-        emu.bus.write(0xFE00, 0x11);
+        emu.bus.oam[0] = 0x11;
         emu.bus.write(0xFF46, 0xC0); // DMA from $C000
         assert!(emu.bus.dma_active());
         emu.bus.step(4); // warm-up cycle: OAM is still readable

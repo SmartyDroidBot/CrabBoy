@@ -12,8 +12,8 @@ use emu_core::device::Device;
 const DUTY: [[u8; 8]; 4] = [
     [0, 0, 0, 0, 0, 0, 0, 1], // 12.5%
     [1, 0, 0, 0, 0, 0, 0, 1], // 25%
-    [1, 0, 0, 0, 0, 0, 1, 1], // 50%
-    [1, 1, 1, 1, 0, 0, 1, 1], // 75%
+    [1, 0, 0, 0, 0, 1, 1, 1], // 50%
+    [0, 1, 1, 1, 1, 1, 1, 0], // 75%
 ];
 
 /// Map a 0..15 DAC value to a `0.0..=1.0` amplitude. The DMG DAC is unipolar
@@ -220,14 +220,14 @@ impl Wave {
             self.length = 256;
         }
         self.freq = nr3 as u16 | (((nr4 & 0x07) as u16) << 8);
-        self.freq_timer = (2048 - self.freq as u32) * 4;
+        self.freq_timer = (2048 - self.freq as u32) * 2;
         self.phase = 0;
         self.on = self.dac_on;
     }
 
     fn tick_freq(&mut self) {
         if self.freq_timer == 0 {
-            self.freq_timer = (2048 - self.freq as u32) * 4;
+            self.freq_timer = (2048 - self.freq as u32) * 2;
             self.phase = (self.phase + 1) & 31;
         }
         self.freq_timer -= 1;
@@ -774,5 +774,28 @@ mod tests {
             apu.ch2.env.volume, 14,
             "NRx2 write updates volume immediately"
         );
+    }
+
+    #[test]
+    fn duty_patterns_have_the_hardware_duty_cycles() {
+        assert_eq!(DUTY[0].iter().sum::<u8>(), 1);
+        assert_eq!(DUTY[1].iter().sum::<u8>(), 2);
+        assert_eq!(DUTY[2].iter().sum::<u8>(), 4);
+        assert_eq!(DUTY[3].iter().sum::<u8>(), 6);
+        assert_eq!(DUTY[2], [1, 0, 0, 0, 0, 1, 1, 1]);
+        assert_eq!(DUTY[3], [0, 1, 1, 1, 1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn wave_channel_uses_the_two_cycle_timer() {
+        let (mut io, _wave_ram) = regs();
+        let mut apu = Apu::new();
+        apu.write(0xFF26, 0x80, &mut io);
+        apu.write(0xFF1A, 0x80, &mut io); // DAC on
+        apu.write(0xFF1C, 0x20, &mut io); // 100% volume
+        apu.write(0xFF1D, 0x00, &mut io);
+        apu.write(0xFF1E, 0x80, &mut io); // trigger, freq 0
+        assert_eq!(apu.ch3.freq_timer, 2048 * 2);
+        assert!(apu.ch3.on);
     }
 }
