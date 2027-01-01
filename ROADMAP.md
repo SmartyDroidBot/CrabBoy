@@ -19,7 +19,7 @@ Ported subsystem logic and its reference source are recorded in
 
 ## Current status
 
-- Accuracy baseline: **168/313** (`docs/accuracy.md`), no regressions.
+- Accuracy baseline: **172/313** (`docs/accuracy.md`), no regressions.
 - GB CPU and timing: all configured blargg CPU/memory suites, all 66
   non-skipped mooneye acceptance tests, all 28 mooneye emulator-only tests and
   all 5 non-skipped mooneye misc tests pass.
@@ -30,7 +30,9 @@ Ported subsystem logic and its reference source are recorded in
 - GB APU/OAM bug: blargg sound 0/3, sound singles 4/32, SameSuite mostly
   failing; the integer rewrite is v0.5.0.
 - GB cartridges/DMA/serial: MBC1/MBC1M/MBC2 and CGB boot I/O pass mooneye;
-  SameSuite DMA 0/4 and the remaining mapper/RTC/serial work are v0.6.0.
+  SameSuite DMA 4/4 passes with persistent HDMA pointers and correct
+  pause/LCD-off block semantics; the remaining mapper/RTC/serial work is
+  v0.6.0.
 - GBA: the jsmolka arm/thumb/memory/bios/save suites pass; scheduler, timing,
   PPU, APU, BIOS and save-hardware accuracy work is v0.7.0-v0.8.0.
 
@@ -68,10 +70,10 @@ Ported subsystem logic and its reference source are recorded in
       singles 32/32 (currently 4/32), SameSuite APU, double-speed audio on
       every frontend.
 - [ ] **GB cartridges, CGB DMA, serial (v0.6.0):** remaining mapper families,
-      HDMA/GDMA timing (SameSuite dma: `cbc_dma_cont`, `gdma_addr_mask`,
-      `hdma_lcd_off`, `hdma_mode0` all fail), serial edge cases, RTC suites
-      (rtc3test, Bully). Gate: mooneye acceptance/emulator-only/misc 100% of
-      supported models, SameSuite DMA, rtc3test, Bully.
+      HDMA/GDMA cycle timing beyond the functional SameSuite cases, serial
+      edge cases, RTC suites (rtc3test, Bully). Gate: mooneye
+      acceptance/emulator-only/misc 100% of supported models, SameSuite DMA,
+      rtc3test, Bully.
 - [ ] **GBA scheduler/bus/CPU pipeline/DMA/timers/IRQ (v0.7.0):** sub-scanline
       events (HBlank at dot 240), prefetch buffer, WS0/WS1/WS2 sequential and
       non-sequential wait states, open bus, DMA cycle stealing, timer

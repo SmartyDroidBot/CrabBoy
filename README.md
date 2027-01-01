@@ -20,7 +20,7 @@ platforms/
                    (accuracy, fetch_test_roms, gba-diag, gba-disasm, ...)
   wasm/            wasm-bindgen bindings and the browser demo (web/)
 docs/
-  accuracy.md      Generated accuracy suite results (current baseline 168/313)
+  accuracy.md      Generated accuracy suite results (current baseline 172/313)
   provenance.md    Source map and porting record for each emulated subsystem
   gba/             Hardware notes (boot, BIOS, DMA, I/O, RTC) and pinned
                    verification runs
@@ -54,7 +54,7 @@ The Game Boy CPU is stepped per M-cycle: blargg's cpu_instrs, instr_timing,
 mem_timing, mem_timing-2 and halt_bug pass, as do every non-skipped mooneye
 acceptance (66/66), emulator-only (28/28) and misc (5/5) test. dmg-acid2 and
 cgb-acid2 pass, and mooneye's PPU timing tests are 12/12. Current accuracy is
-168/313 overall (`docs/accuracy.md` records the full suite results).
+172/313 overall (`docs/accuracy.md` records the full suite results).
 
 New emulation code is integer-only and deterministic. The remaining GB APU
 floating-point mixer is scheduled for replacement in v0.5.0; until then CI

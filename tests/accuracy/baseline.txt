@@ -232,10 +232,10 @@ same-suite/same-suite/apu/div_write_trigger.gb FAIL
 same-suite/same-suite/apu/div_write_trigger_10.gb FAIL
 same-suite/same-suite/apu/div_write_trigger_volume.gb FAIL
 same-suite/same-suite/apu/div_write_trigger_volume_10.gb FAIL
-same-suite/same-suite/dma/gbc_dma_cont.gb FAIL
-same-suite/same-suite/dma/gdma_addr_mask.gb FAIL
-same-suite/same-suite/dma/hdma_lcd_off.gb FAIL
-same-suite/same-suite/dma/hdma_mode0.gb FAIL
+same-suite/same-suite/dma/gbc_dma_cont.gb PASS
+same-suite/same-suite/dma/gdma_addr_mask.gb PASS
+same-suite/same-suite/dma/hdma_lcd_off.gb PASS
+same-suite/same-suite/dma/hdma_mode0.gb PASS
 same-suite/same-suite/interrupt/ei_delay_halt.gb PASS
 same-suite/same-suite/ppu/blocking_bgpi_increase.gb PASS
 acid2/dmg-acid2/dmg-acid2.gb PASS

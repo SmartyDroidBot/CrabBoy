@@ -312,10 +312,16 @@ impl Bus {
             0xFF4F => self.io[0x4F] | 0xFE,
             0xFF51..=0xFF54 | 0xFF56 => 0xFF,
             0xFF55 => {
-                if !self.ppu.cgb || !self.hdma_active {
+                if !self.ppu.cgb {
                     0xFF
                 } else {
-                    ((self.hdma_len / 0x10).saturating_sub(1) & 0x7F) as u8
+                    let steps = self.hdma_len.div_ceil(16);
+                    let bit7 = if self.hdma_active || self.hdma_hblank {
+                        0
+                    } else {
+                        0x80
+                    };
+                    bit7 | (steps.wrapping_sub(1) & 0x7F) as u8
                 }
             }
             0xFF6C | 0xFF74 => 0xFF,
@@ -394,6 +400,7 @@ impl Bus {
             0xFF51..=0xFF54 => {
                 if self.ppu.cgb {
                     self.io[(addr - 0xFF00) as usize] = value;
+                    self.hdma_write_reg(addr, value);
                 }
             }
             0xFF55 => {
@@ -465,63 +472,101 @@ impl Bus {
         }
     }
 
-    /// Start an HDMA transfer (write to 0xFF55). General-purpose transfers
-    /// (bit 7 clear) and transfers started while the LCD is off complete
-    /// immediately; HBlank DMA (bit 7 set, LCD on) copies 0x10 bytes per line
-    /// in [`Bus::step`].
-    fn hdma_start(&mut self, value: u8) {
-        self.io[0x55] = value;
-        self.hdma_src = ((self.io[0x51] as usize) << 8 | self.io[0x52] as usize) & 0xFFF0;
-        self.hdma_dst =
-            (((self.io[0x53] as usize) << 8 | self.io[0x54] as usize) & 0x1FF0) + 0x8000;
-        let len = ((value & 0x7F) as usize + 1) * 0x10;
-        let lcd_on = self.io[0x40] & 0x80 != 0;
-        if value & 0x80 == 0 || !lcd_on {
-            self.hdma_transfer(len);
-            self.io[0x55] = 0xFF;
-            self.hdma_active = false;
-            self.hdma_hblank = false;
-        } else {
-            self.hdma_active = true;
-            self.hdma_hblank = true;
-            self.hdma_len = len as u16;
-            self.hdma_done_this_hblank = false;
+    /// Latch an HDMA address register write into the live source/destination
+    /// pointers. The low nibble is always ignored; source addresses at $E000
+    /// and above alias to $F000-$FFFF.
+    fn hdma_write_reg(&mut self, addr: u16, value: u8) {
+        match addr {
+            0xFF51 => {
+                self.hdma_src = (self.hdma_src & 0x00F0) | ((value as usize) << 8);
+                if self.hdma_src >= 0xE000 {
+                    self.hdma_src |= 0xF000;
+                }
+            }
+            0xFF52 => self.hdma_src = (self.hdma_src & 0xFF00) | ((value & 0xF0) as usize),
+            0xFF53 => self.hdma_dst = (self.hdma_dst & 0x00F0) | ((value as usize) << 8),
+            0xFF54 => self.hdma_dst = (self.hdma_dst & 0xFF00) | ((value & 0xF0) as usize),
+            _ => {}
         }
     }
 
-    fn hdma_transfer(&mut self, len: usize) {
-        for i in 0..len {
-            let byte = self.read_transfer((self.hdma_src + i) as u16);
-            let dst = self.hdma_dst + i;
-            if dst <= 0x9FFF {
-                // HDMA always writes VRAM bank 0.
-                self.vram[dst - 0x8000] = byte;
+    /// Start, pause or resume an HDMA transfer (write to 0xFF55).
+    ///
+    /// Bit 7 clear starts a general-purpose transfer (or pauses a pending
+    /// HBlank transfer, keeping the newly written block count). Bit 7 set arms
+    /// an HBlank transfer; if the PPU is currently in mode 0 (or the LCD is
+    /// off, which also reports mode 0), one block is copied immediately.
+    fn hdma_start(&mut self, value: u8) {
+        self.io[0x55] = value;
+        self.hdma_len = ((value & 0x7F) as u16 + 1) * 16;
+        if value & 0x80 == 0 {
+            if self.hdma_hblank {
+                self.hdma_hblank = false;
+                self.hdma_active = false;
+                return;
+            }
+            self.hdma_hblank = false;
+            self.hdma_active = true;
+            self.hdma_run();
+        } else {
+            self.hdma_active = false;
+            self.hdma_hblank = true;
+            if self.io[0x41] & 3 == 0 {
+                self.hdma_active = true;
+                self.hdma_run();
+                self.hdma_done_this_hblank = true;
+            } else {
+                self.hdma_done_this_hblank = false;
             }
         }
-        self.hdma_src += len;
-        self.hdma_dst += len;
+    }
+
+    /// Run the active transfer to completion (GDMA) or until one block has
+    /// been copied (HBlank DMA, which then waits for the next HBlank).
+    fn hdma_run(&mut self) {
+        while self.hdma_active {
+            self.hdma_copy_block();
+        }
+    }
+
+    fn hdma_copy_block(&mut self) {
+        for _ in 0..16 {
+            let src = self.hdma_src as u16;
+            let byte = if src < 0x8000 || (src & 0xE000) == 0xA000 || (src & 0xE000) == 0xC000 {
+                self.read_transfer(src)
+            } else {
+                0xFF
+            };
+            let off = self.hdma_dst & 0x1FFF;
+            self.vram[off] = byte;
+            self.hdma_src = self.hdma_src.wrapping_add(1) & 0xFFFF;
+            self.hdma_dst = self.hdma_dst.wrapping_add(1) & 0xFFFF;
+        }
+        self.hdma_len = self.hdma_len.saturating_sub(16);
+        if self.hdma_len == 0 || self.hdma_dst == 0 {
+            self.hdma_len = 0;
+            self.hdma_active = false;
+            self.hdma_hblank = false;
+        } else if self.hdma_hblank {
+            self.hdma_active = false;
+        }
     }
 
     fn hdma_step(&mut self) {
-        if !self.hdma_active || !self.hdma_hblank {
+        if !self.hdma_hblank {
+            self.hdma_done_this_hblank = false;
             return;
         }
         if self.ppu.mode != 0 {
             self.hdma_done_this_hblank = false;
             return;
         }
-        if self.hdma_done_this_hblank {
+        if self.hdma_done_this_hblank || self.hdma_active {
             return;
         }
         self.hdma_done_this_hblank = true;
-        let n = self.hdma_len.min(0x10) as usize;
-        self.hdma_transfer(n);
-        self.hdma_len -= n as u16;
-        if self.hdma_len == 0 {
-            self.io[0x55] = 0xFF;
-            self.hdma_active = false;
-            self.hdma_hblank = false;
-        }
+        self.hdma_active = true;
+        self.hdma_run();
     }
 
     /// Number of master cycles in one full video frame.
@@ -623,6 +668,39 @@ mod tests {
         for i in 0..0xA0 {
             assert_eq!(bus.oam[i], (i % 256) as u8, "byte {i} transferred");
         }
+    }
+
+    #[test]
+    fn hdma_copies_one_block_when_lcd_off_and_continues_from_live_pointers() {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x143] = 0x80;
+        let mut bus = Bus::new_with_model(Cartridge::load(&rom).unwrap(), Model::Cgb);
+        bus.io[0x40] = 0;
+        bus.io[0x41] = 0;
+        for i in 0..64u8 {
+            bus.wram[0x100 + i as usize] = i;
+        }
+        // Source 0xC100, destination 0x8800.
+        bus.write(0xFF51, 0xC1);
+        bus.write(0xFF52, 0x00);
+        bus.write(0xFF53, 0x88);
+        bus.write(0xFF54, 0x00);
+        // HBlank-mode write with the LCD off copies a single block and leaves
+        // the remaining block count paused (4 blocks requested -> 3 left).
+        bus.write(0xFF55, 0x83);
+        assert_eq!(bus.read(0xFF55), 0x02);
+        assert_eq!(&bus.vram[0x800..0x810], &bus.wram[0x100..0x110]);
+        assert_eq!(bus.vram[0x810], 0);
+        // Writing with bit 7 clear pauses and reloads the block count.
+        bus.write(0xFF55, 0x00);
+        assert_eq!(bus.read(0xFF55), 0x80);
+        // A general-purpose transfer continues from the advanced pointers.
+        bus.write(0xFF55, 0x00);
+        assert_eq!(bus.read(0xFF55), 0xFF);
+        assert_eq!(&bus.vram[0x810..0x820], &bus.wram[0x110..0x120]);
+        assert_eq!(bus.vram[0x820], 0);
+        bus.write(0xFF55, 0x00);
+        assert_eq!(&bus.vram[0x820..0x830], &bus.wram[0x120..0x130]);
     }
 
     #[test]

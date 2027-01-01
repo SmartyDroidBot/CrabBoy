@@ -47,6 +47,14 @@ All notable changes to this project are documented here. The format follows
   notes to match the current workspace.
 
 ### Fixed
+- CGB HDMA now follows hardware register semantics: HDMA1-4 writes update
+  persistent source/destination pointers (with the low nibble ignored and
+  $E000+ source masking), HDMA5 bit 7 reads as the paused/idle flag, a
+  bit-7-clear write pauses a pending HBlank transfer and reloads its block
+  count, HBlank mode copies a single block immediately when the PPU is in
+  mode 0 or the LCD is off, and general-purpose transfers continue from the
+  advanced pointers. SameSuite DMA now passes 4/4; accuracy baseline
+  **172/313** (+4, 0 regressions).
 - GBA reset keeps battery save data and the cartridge clock; desktop and
   browser frontends flush saves before ROM switches, resets and exit, and the
   browser quick-load writes restored saves back to IndexedDB.
