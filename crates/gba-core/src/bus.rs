@@ -575,27 +575,7 @@ impl Bus {
             }
             Region::Io => {
                 let off = Self::index_in(addr, 0x3FF);
-                match off {
-                    // HALTCNT: bit 7 clear = HALT, set = STOP. Both park the
-                    // CPU until an enabled interrupt arrives.
-                    0x301 => self.io.halt_requested = true,
-                    0xA0..=0xA7 => self.apu.push_fifo_byte(off, value as u8),
-                    0x60..=0x81 if !self.apu.master_enabled() => {}
-                    0x60..=0x9F => {
-                        // Merge the byte into the register shadow and hand the
-                        // whole halfword to the APU.
-                        let base = off & !1;
-                        let cur = self.io.read16(base);
-                        let merged = if off & 1 == 0 {
-                            (cur & 0xFF00) | (value as u16 & 0xFF)
-                        } else {
-                            (cur & 0x00FF) | ((value as u16 & 0xFF) << 8)
-                        };
-                        self.io.write8(off, value as u8);
-                        self.apu.write16(base, merged);
-                    }
-                    _ => self.io.write8(off, value as u8),
-                }
+                self.write_io8(off, value as u8);
             }
             // Byte stores to the 16-bit video memories write the byte to
             // both halves of the halfword (palette RAM and background VRAM),
@@ -648,24 +628,7 @@ impl Bus {
             }
             Region::Io => {
                 let off = base & 0x3FF;
-                if (0x60..=0x81).contains(&off) && !self.apu.master_enabled() {
-                    return;
-                }
-                self.io.write16(off, value as u16);
-                match off {
-                    0x84 => {
-                        self.apu.write16(off, value as u16);
-                        if !self.apu.master_enabled() {
-                            // The PSG registers read back as zero after a
-                            // power-off.
-                            self.io.regs[0x60..0x82].fill(0);
-                        }
-                    }
-                    0x60..=0xA7 => self.apu.write16(off, value as u16),
-                    0xB0..=0xDF => self.dma.write16(off, value as u16),
-                    0x100..=0x110 => self.write_timer(off, value as u16),
-                    _ => {}
-                }
+                self.write_io16(off, value as u16);
             }
             Region::Palram => {
                 let i = base & (PALRAM_SIZE - 1);
@@ -716,6 +679,69 @@ impl Bus {
 
     pub fn release(&mut self, k: u16) {
         self.io.release(k);
+    }
+
+    /// Write an aligned 16-bit I/O register, routing to the device that owns
+    /// it. The raw shadow is updated for registers without special behaviour.
+    fn write_io16(&mut self, off: usize, value: u16) {
+        if (0x60..=0x81).contains(&off) && !self.apu.master_enabled() {
+            return;
+        }
+        self.io.write16(off, value);
+        match off {
+            0x84 => {
+                self.apu.write16(off, value);
+                if !self.apu.master_enabled() {
+                    // The PSG registers read back as zero after a power-off.
+                    self.io.regs[0x60..0x82].fill(0);
+                }
+            }
+            0x60..=0xA7 => self.apu.write16(off, value),
+            0xB0..=0xDF => self.dma.write16(off, value),
+            0x100..=0x110 => self.write_timer(off, value),
+            _ => {}
+        }
+    }
+
+    /// Write one byte of an I/O register. Registers whose hardware state lives
+    /// outside the raw shadow are merged into their halfword and routed through
+    /// [`Bus::write_io16`]; read-only, clear-on-write and write-only registers
+    /// are handled individually.
+    fn write_io8(&mut self, off: usize, value: u8) {
+        match off {
+            // HALTCNT: bit 7 clear = HALT, set = STOP. Both park the CPU until
+            // an enabled interrupt arrives.
+            0x301 => {
+                self.io.halt_requested = true;
+                return;
+            }
+            // VCOUNT and KEYINPUT are read-only.
+            0x06..=0x07 | 0x130..=0x131 => return,
+            0xA0..=0xA7 => {
+                self.apu.push_fifo_byte(off, value);
+                return;
+            }
+            0x60..=0x81 if !self.apu.master_enabled() => return,
+            // IF is clear-on-write-1: only the addressed byte's bits clear.
+            0x202..=0x203 => {
+                let bits = if off & 1 == 0 {
+                    value as u16
+                } else {
+                    (value as u16) << 8
+                };
+                self.io.acknowledge(bits);
+                return;
+            }
+            _ => {}
+        }
+        let base = off & !1;
+        let cur = self.io.read16(base);
+        let merged = if off & 1 == 0 {
+            (cur & 0xFF00) | value as u16
+        } else {
+            (cur & 0x00FF) | ((value as u16) << 8)
+        };
+        self.write_io16(base, merged);
     }
 
     /// Forward a timer register write.
@@ -926,6 +952,50 @@ mod tests {
         // Acknowledge: writing 1 to IF clears.
         b.write16(0x0400_0202, crate::io::IRQ_KEYPAD as u32);
         assert_eq!(b.io.iflags() & crate::io::IRQ_KEYPAD, 0);
+    }
+
+    #[test]
+    fn byte_writes_reach_interrupt_registers() {
+        let mut b = bus();
+        b.write8(0x0400_0208, 1);
+        assert!(b.io.ime(), "byte write to IME must enable interrupts");
+        assert_eq!(b.read8(0x0400_0208), 1);
+        b.write8(0x0400_0208, 0);
+        assert!(!b.io.ime());
+
+        b.write16(0x0400_0200, 0x1234);
+        b.write8(0x0400_0200, 0x56);
+        assert_eq!(b.read16(0x0400_0200), 0x1256);
+        b.write8(0x0400_0201, 0xAB);
+        assert_eq!(b.read16(0x0400_0200), 0xAB56);
+
+        // Writing 1 to an IF byte only acknowledges that byte's bits.
+        b.io.raise_irq(0x00FF);
+        b.io.raise_irq(crate::io::irq::DMA0);
+        b.write8(0x0400_0202, 0x0F);
+        assert_eq!(b.io.iflags() & 0x00FF, 0x00F0);
+        assert_ne!(b.io.iflags() & crate::io::irq::DMA0, 0);
+        b.write8(0x0400_0203, 0x01);
+        assert_eq!(b.io.iflags() & crate::io::irq::DMA0, 0);
+    }
+
+    #[test]
+    fn byte_writes_reach_display_timer_and_dma_registers() {
+        let mut b = bus();
+        b.write16(0x0400_0004, 0x0018); // enable HBlank + VCount IRQ
+        b.write8(0x0400_0005, 0x42); // VCOUNT setting byte
+        assert_eq!(b.io.regs[0x05], 0x42);
+        assert_eq!(b.io.regs[0x04] & 0x38, 0x18, "enable bits preserved");
+
+        b.write16(0x0400_0100, 0x1234);
+        b.write8(0x0400_0100, 0x78);
+        b.write8(0x0400_0102, 0x80); // enable timer 0 by byte write
+        assert!(b.timers.enabled(0), "byte write to TM0CNT_H must enable it");
+        assert_eq!(b.read16(0x0400_0100), 0x1278, "low byte reload updated");
+
+        b.write16(0x0400_00B8, 0x0003);
+        b.write8(0x0400_00B8, 0x02);
+        assert_eq!(b.dma.chans[0].count, 2);
     }
 
     fn setup_dma(b: &mut Bus, ch: u32, src: u32, dst: u32, count: u32, cnt_h: u32) {

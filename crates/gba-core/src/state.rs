@@ -13,7 +13,7 @@ use crate::save::SaveType;
 /// Magic header identifying a CrabBoy GBA save state.
 pub const STATE_MAGIC: &[u8; 4] = b"CRGA";
 /// Current save-state format version.
-pub const STATE_VERSION: u32 = 6;
+pub const STATE_VERSION: u32 = 7;
 
 /// Little-endian serialiser shared by the save-state writers.
 pub(crate) struct Writer {
@@ -130,6 +130,18 @@ fn save_type_from_u8(v: u8) -> Result<SaveType, String> {
     })
 }
 
+fn copy_exact(dst: &mut [u8], src: &[u8], name: &str) -> Result<(), String> {
+    if dst.len() != src.len() {
+        return Err(format!(
+            "save state {name} has wrong size ({} bytes, expected {})",
+            src.len(),
+            dst.len()
+        ));
+    }
+    dst.copy_from_slice(src);
+    Ok(())
+}
+
 fn save_cpu(w: &mut Writer, gba: &Gba) {
     let s = gba.cpu.save();
     for r in s.regs {
@@ -223,6 +235,8 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     w.u16(io.iflags);
     w.u8(io.ime as u8);
     w.u16(io.vcount);
+    w.bool(io.affine_dirty);
+    w.bool(io.halt_requested);
 
     // Main memory.
     w.bytes(gba.bus.ewram.as_ref());
@@ -239,7 +253,9 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     // Frame timing.
     w.u32(gba.line_cycles);
     w.u32(gba.line);
+    w.bool(gba.line_hblank);
     w.u64(gba.frame_count);
+    w.bool(gba.cold);
 
     // Peripherals (format version 5).
     gba.bus.timers.save(&mut w);
@@ -252,6 +268,7 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     w.u8(gba.bus.gpio_dir);
     w.bool(gba.bus.gpio_readable);
     w.u32(gba.bus.open_bus);
+    w.u32(gba.bus.bios_last);
     w.u32(gba.ppu.bg2_ref_x as u32);
     w.u32(gba.ppu.bg2_ref_y as u32);
     w.u32(gba.ppu.bg3_ref_x as u32);
@@ -261,8 +278,20 @@ pub fn save_state(gba: &Gba) -> Vec<u8> {
     w.buf
 }
 
-/// Restore a machine from a serialized state.
+/// Restore a machine from a serialized state. On any error the previous
+/// machine state is restored before the error is returned.
 pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
+    let backup = save_state(gba);
+    match load_state_inner(gba, data) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = load_state_inner(gba, &backup);
+            Err(e)
+        }
+    }
+}
+
+fn load_state_inner(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
     let mut r = Reader::new(data);
     let magic = data.get(0..4).ok_or("state too short")?;
     if magic != STATE_MAGIC {
@@ -283,6 +312,8 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
     let iflags = r.u16()?;
     let ime = r.u8()? != 0;
     let vcount = r.u16()?;
+    let affine_dirty = r.bool()?;
+    let halt_requested = r.bool()?;
     gba.bus.io.restore(IoSave {
         regs: regs.try_into().map_err(|_| "IO regs wrong size")?,
         keypad,
@@ -291,6 +322,8 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
         iflags,
         ime,
         vcount,
+        affine_dirty,
+        halt_requested,
     });
 
     let ewram = r.bytes()?;
@@ -298,11 +331,11 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
     let vram = r.bytes()?;
     let palram = r.bytes()?;
     let oam = r.bytes()?;
-    gba.bus.ewram.copy_from_slice(&ewram);
-    gba.bus.iwram.copy_from_slice(&iwram);
-    gba.bus.vram.copy_from_slice(&vram);
-    gba.bus.palram.copy_from_slice(&palram);
-    gba.bus.oam.copy_from_slice(&oam);
+    copy_exact(gba.bus.ewram.as_mut_slice(), &ewram, "EWRAM")?;
+    copy_exact(gba.bus.iwram.as_mut_slice(), &iwram, "IWRAM")?;
+    copy_exact(gba.bus.vram.as_mut_slice(), &vram, "VRAM")?;
+    copy_exact(gba.bus.palram.as_mut_slice(), &palram, "PALRAM")?;
+    copy_exact(gba.bus.oam.as_mut_slice(), &oam, "OAM")?;
 
     let save_type = save_type_from_u8(r.u8()?)?;
     let bank = r.u8()? as usize;
@@ -313,7 +346,22 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
 
     gba.line_cycles = r.u32()?;
     gba.line = r.u32()?;
+    gba.line_hblank = r.bool()?;
     gba.frame_count = r.u64()?;
+    gba.cold = r.bool()?;
+    if gba.line >= crate::ppu::LINES_PER_FRAME {
+        return Err(format!("save state has invalid scanline {}", gba.line));
+    }
+    if gba.line_cycles >= crate::ppu::CYCLES_PER_LINE {
+        return Err(format!(
+            "save state has invalid line cycle {}",
+            gba.line_cycles
+        ));
+    }
+    let in_hblank = gba.line_cycles >= crate::ppu::VISIBLE_DOTS * 4;
+    if gba.line_hblank != in_hblank {
+        return Err("save state has inconsistent HBlank phase".to_string());
+    }
 
     gba.bus.timers.load(&mut r)?;
     gba.bus.dma.load(&mut r)?;
@@ -324,6 +372,7 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
     gba.bus.gpio_dir = r.u8()? & 0x0F;
     gba.bus.gpio_readable = r.bool()?;
     gba.bus.open_bus = r.u32()?;
+    gba.bus.bios_last = r.u32()?;
     gba.ppu.bg2_ref_x = r.u32()? as i32;
     gba.ppu.bg2_ref_y = r.u32()? as i32;
     gba.ppu.bg3_ref_x = r.u32()? as i32;
@@ -337,4 +386,71 @@ pub fn load_state(gba: &mut Gba, data: &[u8]) -> Result<(), String> {
         return Err("trailing bytes in state".to_string());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::gba::Gba;
+    use emu_core::System;
+
+    #[test]
+    fn malformed_memory_length_returns_an_error_instead_of_panicking() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        let mut data = gba.save_state();
+        // header (8) + CPU save (195) + IO save (1028 + 13) lands on the
+        // EWRAM length prefix.
+        let ewram_len = 8 + 195 + 1028 + 13;
+        assert_eq!(
+            u32::from_le_bytes(data[ewram_len..ewram_len + 4].try_into().unwrap()),
+            0x4_0000
+        );
+        data[ewram_len..ewram_len + 4].copy_from_slice(&0u32.to_le_bytes());
+        let err = gba.load_state(&data).unwrap_err();
+        assert!(err.contains("EWRAM"), "{err}");
+    }
+
+    #[test]
+    fn transient_io_and_line_state_survive_a_round_trip() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        gba.line_cycles = 960;
+        gba.line_hblank = true;
+        gba.bus.io.affine_dirty = true;
+        gba.bus.io.halt_requested = true;
+        gba.bus.bios_last = 0x1234_5678;
+        gba.cold = true;
+        let saved = gba.save_state();
+
+        let mut copy = Gba::new(vec![0; 0x4000]);
+        copy.load_state(&saved).unwrap();
+        assert!(copy.bus.io.affine_dirty);
+        assert!(copy.bus.io.halt_requested);
+        assert_eq!(copy.bus.bios_last, 0x1234_5678);
+        assert!(copy.line_hblank);
+        assert!(copy.cold);
+        assert_eq!(copy.save_state(), saved);
+    }
+
+    #[test]
+    fn failed_load_leaves_the_machine_untouched() {
+        let mut gba = Gba::new(vec![0; 0x4000]);
+        gba.bus.write32(0x0300_0000, 0xDEAD_BEEF);
+        for _ in 0..2 {
+            gba.run_frame();
+        }
+        gba.bus.write32(0x0300_0004, 0x1234_5678);
+        let before = gba.save_state();
+
+        // A structurally complete state with a bad trailing byte is rejected
+        // only after every field has been read into the machine.
+        let mut bad = before.clone();
+        bad.push(0xAA);
+        assert!(gba.load_state(&bad).is_err());
+        assert_eq!(gba.save_state(), before, "failed load must roll back");
+
+        // An unknown version is rejected before any mutation.
+        let mut bad = before.clone();
+        bad[4..8].copy_from_slice(&99u32.to_le_bytes());
+        assert!(gba.load_state(&bad).is_err());
+        assert_eq!(gba.save_state(), before);
+    }
 }

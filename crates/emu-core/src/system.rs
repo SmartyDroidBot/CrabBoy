@@ -99,6 +99,13 @@ pub trait System {
     /// Load raw real-time-clock bytes (see [`System::rtc_data`]).
     fn load_rtc(&mut self, _data: &[u8]) {}
 
+    /// Seed a cartridge clock from the host's current Unix time. Frontends
+    /// call this before loading an `.rtc` file, so a fresh clock starts at
+    /// wall time and an existing clock file still wins. Systems without a
+    /// host-seeded clock ignore it; deterministic headless runs leave the
+    /// system default in place.
+    fn set_host_time(&mut self, _unix_seconds: u64) {}
+
     /// Serialize the entire machine state (save state). Empty when unsupported.
     fn save_state(&self) -> Vec<u8> {
         Vec::new()
