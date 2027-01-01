@@ -541,7 +541,10 @@ impl CrabBoyApp {
             .as_ref()
             .expect("texture uploaded above");
         let avail = ui.available_size();
-        let scale = (avail.x / w as f32).min(avail.y / h as f32);
+        let mut scale = (avail.x / w as f32).min(avail.y / h as f32);
+        if self.settings.integer_scaling {
+            scale = scale.floor().max(1.0);
+        }
         let size = egui::vec2(w as f32 * scale, h as f32 * scale);
         ui.image((tex.id(), size));
     }
@@ -703,6 +706,7 @@ impl eframe::App for CrabBoyApp {
                     ui.checkbox(&mut self.paused, "Pause");
                     ui.checkbox(&mut self.fast_forward, "Fast-forward");
                     ui.checkbox(&mut self.settings.fullscreen, "Fullscreen (F11)");
+                    ui.checkbox(&mut self.settings.integer_scaling, "Integer scaling");
                     ui.separator();
                     self.palette_ui(ui);
                 });

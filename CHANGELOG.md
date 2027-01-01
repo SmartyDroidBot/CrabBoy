@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 - Desktop screenshots: F12 or File -> Save Screenshot writes the current frame
   as `screenshot-NNNNNN.png` into the configured screenshot directory (or the
   current directory).
+- Desktop integer-scaling option: View -> Integer scaling snaps the display
+  scale to whole multiples (persisted in settings).
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
