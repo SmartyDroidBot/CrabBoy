@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Compat harness (phase F0): `ctr-diag --compat` prints frames rendered,
+  frames/s, running state and every unhandled service command once;
+  `Horizon::unhandled_commands()` exposes the report; the `ultra-sun`
+  tracking suite points at the decrypted dump location under
+  `roms/test-suites/3ds/`. First run of the dump: loads, runs 9 threads,
+  no unhandled commands, no fatal stop, but stalls on a frame-wait loop
+  after early GPU setup (see `docs/3ds/compat.md`).
 - Peripheral services (phase P8): `mic:u`, `ir:u`/`ir:s` and `cam:u` in
   `ctr-hle::service::peripherals` keep and read back their settings, hand
   out never-signalled events and report no input, with tests through the

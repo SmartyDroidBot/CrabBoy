@@ -247,4 +247,4 @@ frames = 600
 both_screens = true
 tracking = true
 hash = ""
-roms = ["../../tests/Pokemon Ultra Sun (USA) (En,Ja,Fr,De,Es,It,Zh,Ko).3ds"]
+roms = ["../3ds/Pokemon Ultra Sun (USA) (En,Ja,Fr,De,Es,It,Zh,Ko).3ds"]

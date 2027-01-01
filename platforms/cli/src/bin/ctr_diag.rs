@@ -128,7 +128,9 @@ fn run_hle(
     let dump_every = args.iter().any(|a| a == "--dump-every");
     println!("{}", h.info());
     let started = std::time::Instant::now();
+    let mut frames_run = 0u64;
     for frame in 0..frames {
+        frames_run += 1;
         for event in script.iter().filter(|e| e.frame == frame) {
             event.apply(&mut h);
         }
@@ -172,6 +174,21 @@ fn run_hle(
     }
     if let Some(why) = &h.fatal {
         println!("stopped: {why}");
+    }
+    if args.iter().any(|a| a == "--compat") {
+        let secs = started.elapsed().as_secs_f64();
+        println!(
+            "compat: {} frames in {:.2}s ({:.1} frames/s), running={}",
+            frames_run,
+            secs,
+            frames_run as f64 / secs.max(1e-9),
+            h.running()
+        );
+        let unhandled = h.unhandled_commands();
+        println!("compat: {} unhandled command(s)", unhandled.len());
+        for (service, command) in unhandled {
+            println!("  unhandled {service} {command:#06x}");
+        }
     }
     println!("threads:");
     for (id, thread) in h.kernel.threads.iter().enumerate() {

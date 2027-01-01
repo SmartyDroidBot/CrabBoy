@@ -324,6 +324,15 @@ impl Horizon {
             .create_handle(Object::Session { service, object })
     }
 
+    /// Service commands no implemented service answered, each reported once,
+    /// as (service, command header).
+    pub fn unhandled_commands(&self) -> Vec<(&str, u16)> {
+        self.reported
+            .iter()
+            .map(|(service, command)| (service.as_str(), *command))
+            .collect()
+    }
+
     /// A session with the service called `name`, what `srv:GetServiceHandle`
     /// hands out. A service nobody has written is a stub.
     pub fn connect_service(&mut self, name: &str) -> Handle {
