@@ -1,0 +1,96 @@
+id = "P5"
+title = "Performance baseline: GBA interpreter floor and PICA software benches"
+requires = ["P4"]
+
+[[checks]]
+id = "fmt"
+description = "rustfmt is clean"
+kind = "command"
+run = "cargo fmt --all -- --check"
+
+[[checks]]
+id = "tests-default"
+description = "workspace tests pass with default features"
+kind = "command"
+run = "cargo test --workspace --locked"
+
+[[checks]]
+id = "tests-ctr"
+description = "workspace tests pass with the 3DS core enabled"
+kind = "command"
+run = "cargo test --workspace --locked --features crab-systems/ctr"
+
+[[checks]]
+id = "tests-ctr-jit"
+description = "workspace tests pass with the 3DS core and JIT enabled"
+kind = "command"
+run = "cargo test --workspace --locked --features crab-systems/ctr,jit"
+
+[[checks]]
+id = "clippy-default"
+description = "clippy is clean with default features"
+kind = "command"
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[[checks]]
+id = "clippy-ctr-jit"
+description = "clippy is clean with all native features"
+kind = "command"
+run = "cargo clippy --workspace --all-targets --locked --features crab-systems/ctr,jit -- -D warnings"
+
+[[checks]]
+id = "clippy-wasm"
+description = "clippy is clean for the wasm frontend"
+kind = "command"
+run = "cargo clippy -p crab-wasm --target wasm32-unknown-unknown --locked --features crab-systems/ctr -- -D warnings"
+
+[[checks]]
+id = "wasm-has-no-jit"
+description = "arm-jit must refuse to build for wasm32"
+kind = "must_fail"
+run = "cargo check -p arm-jit --target wasm32-unknown-unknown --locked"
+
+[[checks]]
+id = "bench"
+description = "interpreter throughput stays above the recorded floor"
+kind = "bench"
+min_fps = 30
+
+[[checks]]
+id = "suites"
+description = "accuracy suites match the recorded baseline"
+kind = "command"
+run = "cargo run --release --locked -p crab-cli --bin accuracy -- --ci"
+skip_if_missing = "roms/test-suites"
+
+[[checks]]
+id = "golden"
+description = "golden files recorded by earlier phases are unchanged"
+kind = "golden"
+
+[[checks]]
+id = "fixtures"
+description = "acceptance fixtures match their recorded checksums"
+kind = "fixtures"
+
+[[checks]]
+id = "docs"
+description = "testing notes describe the benchmark gate"
+kind = "docs"
+files = ["docs/testing.md", "docs/architecture.md", "docs/3ds/gpu.md", "CHANGELOG.md"]
+markers = [
+    "docs/testing.md:kind = \"bench\"",
+    "docs/testing.md:frames-per-second",
+    "docs/architecture.md:platform-independent",
+    "CHANGELOG.md:phase-gate",
+]
+
+[golden]
+files = [
+    "tests/accuracy/baseline.txt",
+    "tests/accuracy/suites.toml",
+    "docs/accuracy.md",
+    "tests/fixtures/checksums.sha256",
+    "tests/fixtures/state/gb_golden.state.gz",
+    "tests/fixtures/state/gba_golden.state.gz",
+]

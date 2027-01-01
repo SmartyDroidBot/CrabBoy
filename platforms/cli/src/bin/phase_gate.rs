@@ -233,6 +233,14 @@ fn run_check(root: &Path, kind: &str, check: &toml::Value) -> Result<Option<Stri
                 Err(_) => Ok(Some("failed as required".to_string())),
             }
         }
+        "bench" => {
+            let min_fps = check
+                .get("min_fps")
+                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+                .ok_or("bench check needs `min_fps`")?;
+            let fps = bench_gba_frames(root, min_fps)?;
+            Ok(Some(format!("GBA {fps:.1} frames/s, floor {min_fps:.0}")))
+        }
         "golden" => {
             verify_golden(root, None)?;
             Ok(None)
@@ -247,6 +255,34 @@ fn run_check(root: &Path, kind: &str, check: &toml::Value) -> Result<Option<Stri
         }
         other => Err(format!("unknown check kind `{other}`")),
     }
+}
+
+/// A throughput floor for the interpreter path: boot a synthetic GBA
+/// cartridge that spins and measure how many frames per second the core
+/// produces. The floor is deliberately low so slow CI runners pass; the
+/// recorded number shows the trend.
+fn bench_gba_frames(_root: &Path, min_fps: f64) -> Result<f64, String> {
+    use emu_core::System;
+    let mut rom = vec![0u8; 0x4000];
+    rom[0..4].copy_from_slice(&0xEAFF_FFFEu32.to_le_bytes()); // b .
+    let mut gba = gba_core::Gba::new(rom);
+    for _ in 0..10 {
+        gba.run_frame();
+    }
+    let frames = 120u32;
+    let start = std::time::Instant::now();
+    for _ in 0..frames {
+        gba.run_frame();
+    }
+    let elapsed = start.elapsed().as_secs_f64();
+    let fps = frames as f64 / elapsed.max(1e-9);
+    println!("\n  bench: GBA frames/s = {fps:.1}");
+    if fps < min_fps {
+        return Err(format!(
+            "interpreter throughput {fps:.1} frames/s is below the floor {min_fps:.0}"
+        ));
+    }
+    Ok(fps)
 }
 
 fn check_docs(root: &Path, check: &toml::Value) -> Result<(), String> {

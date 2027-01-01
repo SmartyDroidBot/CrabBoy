@@ -96,7 +96,12 @@ synthetic or openly licensed data belongs in fixtures.
 - `insta` snapshots pin review-visible text: `crab-systems` console catalogue.
   Update with `INSTA_UPDATE=always cargo test -p crab-systems`.
 - `criterion` benchmarks live under `crates/*/benches/` (`arm-core` interpreter
-  throughput is the baseline for the JIT phase).
+  throughput and `pica` shader/TEV throughput are the baselines for the JIT
+  and hardware-renderer phases). Run them in test mode with
+  `cargo bench -p arm-core -p pica -- --test`.
+- A `kind = "bench"` gate check runs a fixed GBA workload through the
+  interpreter and fails below a conservative frames-per-second floor; it
+  prints the measured number so regressions show in the log.
 
 ## CI
 

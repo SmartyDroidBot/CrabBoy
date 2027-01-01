@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Performance baseline (phase P5): `criterion` benches for the PICA shader
+  interpreter and six-stage TEV combiners (`cargo bench -p pica -- --test`),
+  and a `kind = "bench"` phase-gate check that runs a fixed GBA workload and
+  fails below a conservative frames-per-second floor while printing the
+  measured throughput.
 - DSP firmware backend (phase P4): `service::dsp::TeakDsp` implements
   `DspBackend` on the Teakra port: `LoadComponent` copies the firmware into
   DSP RAM (the physical region shared with `PhysMem`), each audio frame
