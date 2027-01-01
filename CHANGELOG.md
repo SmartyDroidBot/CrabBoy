@@ -38,9 +38,10 @@ All notable changes to this project are documented here. The format follows
   unused GBA CPU `raw_pc`/`fiq`/`fiq_masked`, and unused interrupt, exception
   vector and region-size constants.
 - `docs/v1-checklist.md`; its open items now live in `ROADMAP.md`.
-- GB save states are format version 5 (serial port output and the dot-timed
-  PPU state added); GBA save states are format version 7 (HBlank phase,
-  affine-dirty, halt request, BIOS prefetch word and boot mode added).
+- GB save states are format version 6 (serial port output, the dot-timed PPU
+  state and the FIFO/fetcher/window/OBJ engine state); GBA save states are
+  format version 7 (HBlank phase, affine-dirty, halt request, BIOS prefetch
+  word and boot mode added).
 - Moved GB SRAM file helpers out of `gb-core`; removed the stale
   `scripts/pyboy_ref.py` helper and updated the agent guidelines and hardware
   notes to match the current workspace.
@@ -65,6 +66,17 @@ All notable changes to this project are documented here. The format follows
 
 ### GB/GBC PPU progress (v0.4.0 in progress)
 
+- Ported SameBoy's dot-driven background/window tile fetcher, 8-entry
+  background and object FIFOs and per-pixel mixing into `gb-core`'s PPU,
+  replacing the span renderer. Mode 3 now ends on the calibrated STAT
+  timeline while the FIFO drains the last pixels. Register-write timing,
+  DMG OR-glitch, CGB hardware palette repaint and CPU CGB C fetcher
+  behaviour are modelled. Mealybug coverage rises from 9 to 15 (DMG) and
+  from 11 to 19 (CGB), with mooneye PPU timing tests, dmg-acid2/cgb-acid2
+  and the baseline preserved: accuracy baseline **168/313** (14
+  improvements, 0 regressions). Remaining Mealybug failures are mid-line
+  LCDC enable toggles, WX-change window tests and a few CGB tile-select
+  variants.
 - Replaced the scanline PPU with a dot-timed mode machine: 80-dot mode 2,
   172 + fine-scroll + per-sprite fetch penalties for mode 3, 204-dot mode 0,
   the line-153/154 VBlank quirks and the 4-dot STAT/LY update delay. Mode 3

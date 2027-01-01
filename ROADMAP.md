@@ -19,13 +19,14 @@ Ported subsystem logic and its reference source are recorded in
 
 ## Current status
 
-- Accuracy baseline: **154/313** (`docs/accuracy.md`), no regressions.
+- Accuracy baseline: **168/313** (`docs/accuracy.md`), no regressions.
 - GB CPU and timing: all configured blargg CPU/memory suites, all 66
   non-skipped mooneye acceptance tests, all 28 mooneye emulator-only tests and
   all 5 non-skipped mooneye misc tests pass.
 - GB PPU: dmg-acid2, cgb-acid2 and mooneye `ppu/` 12/12 pass; Mealybug is
-  9/32 DMG and 11/32 CGB. The full fetcher/FIFO/window/OBJ port is the open
-  v0.4.0 item.
+  15/32 DMG and 19/32 CGB. The FIFO/fetcher/window/OBJ engine is ported from
+  SameBoy; the remaining v0.4.0 work is mid-line LCDC/WX/WY window timing and
+  the remaining CGB tile-select variants.
 - GB APU/OAM bug: blargg sound 0/3, sound singles 4/32, SameSuite mostly
   failing; the integer rewrite is v0.5.0.
 - GB cartridges/DMA/serial: MBC1/MBC1M/MBC2 and CGB boot I/O pass mooneye;
@@ -43,7 +44,7 @@ Ported subsystem logic and its reference source are recorded in
 | v0.2.0 | Done. Accuracy harness (blargg, mooneye, dmg-acid2, cgb-acid2, mealybug, SameSuite, jsmolka) with a CI-enforced baseline; see `docs/accuracy.md`. |
 | v0.3.0 | Done. GB M-cycle CPU: blargg cpu_instrs, instr_timing, mem_timing(-2), halt_bug pass; mooneye acceptance 100% excluding `ppu/` (111/313 overall). |
 | v0.3.1 | Done (unreleased). Correctness hotfixes: GBA reset/RTC persistence, GBA byte I/O registers, save-state validation, GB CGB sprite priority, GB APU duty/wave timer, 2 KiB SRAM and ROM bounds, plus the MBC1/MBC1M/MBC2, CGB boot I/O and line-144 STAT fixes (154/313). |
-| v0.4.0 | **In progress.** GB pixel-FIFO PPU: dot-based modes 2/3/0, fetcher, sprite and window FIFOs, STAT/LYC/IRQ timing. Done: dot-timed mode machine, sprite fetch penalties, boot VRAM/palettes, partial Mealybug coverage. Open: full SameBoy-style fetcher/FIFO/window/OBJ port. Gate: dmg-acid2 and cgb-acid2 pixel-exact, all Mealybug tests, mooneye `ppu/` acceptance, SameSuite PPU. |
+| v0.4.0 | **In progress.** GB pixel-FIFO PPU: dot-based modes 2/3/0, fetcher, sprite and window FIFOs, STAT/LYC/IRQ timing. Done: dot-timed mode machine, boot VRAM/palettes, SameBoy-style FIFO/fetcher/object/window engine with CGB-C timing calibration; Mealybug 15/32 DMG and 19/32 CGB with zero regressions. Open: mid-line LCDC/WX/WY window and enable timing, remaining CGB tile-select variants, SameSuite PPU. Gate: dmg-acid2 and cgb-acid2 pixel-exact, all Mealybug tests, mooneye `ppu/` acceptance, SameSuite PPU. |
 | v0.5.0 | GB APU: integer mixer, DIV-clocked sequencer and sample clock, sweep/length/envelope/wave/noise edge cases, OAM bug. Gate: blargg dmg_sound and cgb_sound 12/12, oam_bug, SameSuite APU 100%, double-speed audio on every frontend. |
 | v0.6.0 | GB/GBC cartridges and CGB details: MBC1/MBC1M, MBC2, MBC3+RTC, MBC5 and agreed additional mapper families; HDMA/GDMA timing; serial edge cases. Gate: mooneye acceptance/emulator-only/misc 100% of supported models, SameSuite DMA, rtc3test, Bully, blargg suites, zero unexplained skips. |
 | v0.7.0 | GBA scheduler and memory core: sub-scanline events (HBlank at dot 240), prefetch, WS0/WS1/WS2 sequential and non-sequential wait states, open bus, DMA cycle stealing, timer/reload/cascade timing, accurate IRQ ordering. Gate: all jsmolka suites, FuzzARM and GBA memory/timing tests. |
@@ -55,11 +56,11 @@ Ported subsystem logic and its reference source are recorded in
 
 ### Subsystem gates
 
-- [ ] **GB PPU (v0.4.0):** port the SameBoy-style dot fetcher/FIFO/window/OBJ
-      state machine. Remaining Mealybug failures: window timing/WX-change
-      cases, LCDC window/BG/OBJ enable and tile/map changes mid-scanline,
-      OBJ-enable/size fetch timing, and CGB `*2` fetcher variants. SameSuite
-      PPU currently passes only `blocking_bgpi_increase`. Gate: all Mealybug
+- [ ] **GB PPU (v0.4.0):** the SameBoy-style dot fetcher/FIFO/window/OBJ
+      engine is in place. Remaining Mealybug failures: mid-line LCDC
+      BG/OBJ/window enable toggles, WX-change window tests (m3_wx_4/5/6),
+      window-enable variants, and CGB tile-select `*2` variants. SameSuite PPU
+      currently passes only `blocking_bgpi_increase`. Gate: all Mealybug
       DMG/CGB, mooneye `ppu/` 12/12, dmg-acid2/cgb-acid2, SameSuite PPU.
 - [ ] **GB APU and OAM bug (v0.5.0):** integer mixer, DIV-clocked sequencer
       and sample clock, sweep/length/envelope/wave/noise edge cases. Gate:

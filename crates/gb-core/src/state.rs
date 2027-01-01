@@ -10,7 +10,7 @@ use crate::cartridge::{Cartridge, MbcType};
 use crate::cpu::Cpu;
 use crate::devices::apu::{Apu, Envelope, Noise, Square, Wave};
 use crate::devices::joypad::Joypad;
-use crate::devices::ppu::{Ppu, RowPixel, Sprite, SCREEN_H, SCREEN_W};
+use crate::devices::ppu::{EnginePhase, Fifo, FifoItem, Ppu};
 use crate::devices::timer::Timer;
 use emu_core::audio::AudioBuffer;
 use emu_core::state::{Reader, Writer};
@@ -18,7 +18,7 @@ use emu_core::state::{Reader, Writer};
 /// Magic header identifying a CrabBoy save state.
 pub const STATE_MAGIC: &[u8; 4] = b"CBSV";
 /// Current save-state format version.
-pub const STATE_VERSION: u32 = 5;
+pub const STATE_VERSION: u32 = 6;
 
 /// Encode a cartridge's MBC type as a single byte.
 fn mbc_to_u8(mbc: MbcType) -> u8 {
@@ -175,21 +175,37 @@ fn load_cartridge(r: &mut Reader) -> Result<Cartridge, String> {
     })
 }
 
-fn save_sprite(w: &mut Writer, s: &Sprite) {
-    w.u16(s.x as u16);
-    w.u8(s.y);
-    w.u8(s.tile);
-    w.u8(s.attr);
-    w.u8(s.height);
+fn save_fifo(w: &mut Writer, f: &Fifo) {
+    for item in &f.items {
+        w.u8(item.pixel);
+        w.u8(item.palette);
+        w.u8(item.priority);
+        w.bool(item.bg_priority);
+    }
+    w.u8(f.read_end);
+    w.u8(f.size);
 }
 
-fn load_sprite(r: &mut Reader) -> Result<Sprite, String> {
-    Ok(Sprite {
-        x: r.u16()? as i16,
-        y: r.u8()?,
-        tile: r.u8()?,
-        attr: r.u8()?,
-        height: r.u8()?,
+fn load_fifo(r: &mut Reader) -> Result<Fifo, String> {
+    let mut items = [FifoItem::default(); 8];
+    for item in items.iter_mut() {
+        item.pixel = r.u8()?;
+        item.palette = r.u8()?;
+        item.priority = r.u8()?;
+        item.bg_priority = r.bool()?;
+        if item.pixel > 3 || item.palette > 7 {
+            return Err("save state has invalid PPU FIFO entry".to_string());
+        }
+    }
+    let read_end = r.u8()?;
+    let size = r.u8()?;
+    if read_end >= 8 || size > 8 {
+        return Err("save state has invalid PPU FIFO position".to_string());
+    }
+    Ok(Fifo {
+        items,
+        read_end,
+        size,
     })
 }
 
@@ -198,46 +214,64 @@ fn save_ppu(w: &mut Writer, p: &Ppu) {
     w.u8(p.mode);
     w.u32(p.dot);
     w.u32(p.mode_len);
-    w.u32(p.mode3_x0 as u32);
-    w.u8(p.scx_low);
-    w.u32(p.rendered_x as u32);
-    for s in &p.line_sprites {
-        save_sprite(w, s);
-    }
-    w.u32(p.line_sprite_count as u32);
+    w.u32(p.mode2_len);
+    w.u32(p.line_dot);
+    w.u32(p.mode3_end_line_dot);
+    w.bool(p.engine_tail);
+    w.bool(p.first_line);
     w.u64(p.vblank_interrupts);
     w.raw(&p.frame_buffer);
     w.bool(p.cgb);
+    w.bool(p.cgb_hw);
     w.raw(&p.bg_pal);
     w.raw(&p.obj_pal);
-    w.bool(p.win_wy_triggered);
-    w.bool(p.win_wx_triggered);
-    w.u32(p.win_current_wy as u32);
-    w.u32(p.win_current_wx as u32);
-    w.u32(p.last_y as u32);
-    w.u32(p.last_x as u32);
     w.u8(p.shadow_lcdc);
     w.u8(p.shadow_stat);
     w.u8(p.shadow_lyc);
     w.u8(p.shadow_wy);
     w.u8(p.shadow_wx);
-    w.u8(p.shadow_scx);
     w.u8(p.pending_stat_mode);
     w.u8(p.stat_delay);
-    w.bool(p.first_line);
-    for p in &p.line_sprite_penalty {
-        w.u8(*p as u8);
-    }
-    w.u32(p.render_time);
-    w.bool(p.pixel_overflow);
-    w.u32(p.mode2_len);
-    w.u32(p.fetch_hist.len() as u32);
-    for &(t, regs) in &p.fetch_hist {
-        w.u32(t);
-        w.u8(regs.lcdc);
-        w.u8(regs.scx);
-        w.u8(regs.scy);
-    }
+
+    save_fifo(w, &p.bg_fifo);
+    save_fifo(w, &p.oam_fifo);
+    w.u8(p.position_in_line);
+    w.u8(p.window_y);
+    w.u8(p.window_tile_x);
+    w.u8(p.fetcher_y);
+    w.u8(p.current_tile);
+    w.u8(p.current_tile_attributes);
+    w.raw(&p.current_tile_data);
+    w.u8(p.fetcher_state);
+    w.bool(p.last_tileset);
+    w.u16(p.last_tile_index_address);
+    w.u16(p.last_tile_data_address);
+    w.u8(p.data_for_sel_glitch);
+    w.bool(p.cgb_wx_glitch);
+    w.bool(p.window_is_being_fetched);
+    w.bool(p.line_has_fractional_scrolling);
+    w.bool(p.insert_bg_pixel);
+    w.bool(p.disable_window_pixel_insertion_glitch);
+    w.bool(p.wx_triggered);
+    w.bool(p.wy_triggered);
+    w.bool(p.wy_just_checked);
+    w.bool(p.wx_just_changed);
+    w.bool(p.wx_166_interrupt_glitch);
+    w.u8(p.tile_sel_glitch_ticks);
+    w.u8(p.lcd_x);
+    w.raw(&p.visible_objs);
+    w.raw(&p.objects_x);
+    w.raw(&p.objects_y);
+    w.u8(p.n_visible_objs);
+    w.u8(p.orig_n_visible_objs);
+    w.u8(p.mode2_y_bus);
+    w.u8(p.object_flags);
+    w.raw(&p.object_tile_data);
+    w.u16(p.object_low_line_address);
+    w.bool(p.during_object_fetch);
+    w.bool(p.object_fetch_aborted);
+    w.u8(p.engine_phase.to_u8());
+    w.u8(p.engine_wait);
 }
 
 fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
@@ -245,74 +279,84 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
     let mode = r.u8()?;
     let dot = r.u32()?;
     let mode_len = r.u32()?;
-    let mode3_x0 = r.u32()? as i32;
-    let scx_low = r.u8()?;
-    let rendered_x = r.u32()? as i32;
-    let mut line_sprites = [Sprite::default(); 10];
-    for s in line_sprites.iter_mut() {
-        *s = load_sprite(r)?;
-    }
-    let line_sprite_count = r.u32()? as usize;
+    let mode2_len = r.u32()?;
+    let line_dot = r.u32()?;
+    let mode3_end_line_dot = r.u32()?;
+    let engine_tail = r.bool()?;
+    let first_line = r.bool()?;
     let vblank_interrupts = r.u64()?;
     let frame_buffer = r.array()?;
     let cgb = r.bool()?;
+    let cgb_hw = r.bool()?;
     let bg_pal = r.array()?;
     let obj_pal = r.array()?;
-    let win_wy_triggered = r.bool()?;
-    let win_wx_triggered = r.bool()?;
-    let win_current_wy = r.u32()? as i32;
-    let win_current_wx = r.u32()? as i32;
-    let last_y = r.u32()? as i32;
-    let last_x = r.u32()? as i32;
     let shadow_lcdc = r.u8()?;
     let shadow_stat = r.u8()?;
     let shadow_lyc = r.u8()?;
     let shadow_wy = r.u8()?;
     let shadow_wx = r.u8()?;
-    let shadow_scx = r.u8()?;
     let pending_stat_mode = r.u8()?;
     let stat_delay = r.u8()?;
-    let first_line = r.bool()?;
-    let mut line_sprite_penalty = [0u32; 10];
-    for p in line_sprite_penalty.iter_mut() {
-        *p = r.u8()? as u32;
-    }
-    let render_time = r.u32()?;
-    let pixel_overflow = r.bool()?;
-    let mode2_len = r.u32()?;
-    let hist_len = r.u32()? as usize;
-    if hist_len > 4096 {
-        return Err("save state has too many PPU fetch history entries".to_string());
-    }
-    let mut fetch_hist = Vec::with_capacity(hist_len);
-    let mut last_t = None;
-    for _ in 0..hist_len {
-        let t = r.u32()?;
-        let regs = crate::devices::ppu::FetchRegs {
-            lcdc: r.u8()?,
-            scx: r.u8()?,
-            scy: r.u8()?,
-        };
-        if t > render_time || last_t.is_some_and(|prev| t <= prev) {
-            return Err("save state has invalid PPU fetch history".to_string());
-        }
-        last_t = Some(t);
-        fetch_hist.push((t, regs));
-    }
+    let bg_fifo = load_fifo(r)?;
+    let oam_fifo = load_fifo(r)?;
+    let position_in_line = r.u8()?;
+    let window_y = r.u8()?;
+    let window_tile_x = r.u8()?;
+    let fetcher_y = r.u8()?;
+    let current_tile = r.u8()?;
+    let current_tile_attributes = r.u8()?;
+    let current_tile_data = r.array()?;
+    let fetcher_state = r.u8()?;
+    let last_tileset = r.bool()?;
+    let last_tile_index_address = r.u16()?;
+    let last_tile_data_address = r.u16()?;
+    let data_for_sel_glitch = r.u8()?;
+    let cgb_wx_glitch = r.bool()?;
+    let window_is_being_fetched = r.bool()?;
+    let line_has_fractional_scrolling = r.bool()?;
+    let insert_bg_pixel = r.bool()?;
+    let disable_window_pixel_insertion_glitch = r.bool()?;
+    let wx_triggered = r.bool()?;
+    let wy_triggered = r.bool()?;
+    let wy_just_checked = r.bool()?;
+    let wx_just_changed = r.bool()?;
+    let wx_166_interrupt_glitch = r.bool()?;
+    let tile_sel_glitch_ticks = r.u8()?;
+    let lcd_x = r.u8()?;
+    let visible_objs = r.array()?;
+    let objects_x = r.array()?;
+    let objects_y = r.array()?;
+    let n_visible_objs = r.u8()?;
+    let orig_n_visible_objs = r.u8()?;
+    let mode2_y_bus = r.u8()?;
+    let object_flags = r.u8()?;
+    let object_tile_data = r.array()?;
+    let object_low_line_address = r.u16()?;
+    let during_object_fetch = r.bool()?;
+    let object_fetch_aborted = r.bool()?;
+    let engine_phase = EnginePhase::from_u8(r.u8()?);
+    let engine_wait = r.u8()?;
 
-    if line_sprite_count > line_sprites.len() {
-        return Err("save state has more than 10 scanline sprites".to_string());
-    }
     if ly > 154 {
         return Err(format!("save state has invalid LY {ly}"));
     }
     if mode > 3 {
         return Err(format!("save state has invalid PPU mode {mode}"));
     }
+    if mode2_len != 76 && mode2_len != 80 {
+        return Err("save state has invalid mode-2 length".to_string());
+    }
+    if line_dot > 456 {
+        return Err(format!("save state has invalid line dot {line_dot}"));
+    }
     if mode_len > 456 {
         return Err(format!("save state has invalid mode length {mode_len}"));
     }
-    if mode_len == 0 {
+    if mode == 3 {
+        if mode_len != 0 || dot > 1000 {
+            return Err(format!("save state has invalid PPU dot {dot}"));
+        }
+    } else if mode_len == 0 {
         if dot != 0 {
             return Err(format!("save state has invalid PPU dot {dot}"));
         }
@@ -321,29 +365,25 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
             "save state has invalid PPU dot {dot} for mode length {mode_len}"
         ));
     }
-    if !(-7..=0).contains(&mode3_x0) || scx_low > 7 || !(0..=SCREEN_W as i32).contains(&rendered_x)
-    {
-        return Err("save state has invalid mode-3 position".to_string());
+    if fetcher_state > 6 {
+        return Err(format!(
+            "save state has invalid fetcher state {fetcher_state}"
+        ));
     }
-    if mode == 3 {
-        let penalties = line_sprite_penalty[..line_sprite_count].iter().sum::<u32>();
-        let overlap = if penalties > 0 { 3 } else { 0 };
-        let expected = 172 + (-mode3_x0) as u32 + penalties - overlap;
-        if mode_len != expected {
-            return Err("save state has inconsistent mode-3 length".to_string());
-        }
+    if n_visible_objs > 10 || orig_n_visible_objs > 10 {
+        return Err("save state has more than 10 scanline sprites".to_string());
     }
-    if mode2_len != 76 && mode2_len != 80 {
-        return Err("save state has invalid mode-2 length".to_string());
+    if visible_objs.iter().any(|&o| o >= 40) {
+        return Err("save state has invalid sprite index".to_string());
     }
-    if line_sprite_penalty.iter().any(|&p| p > 11) {
-        return Err("save state has invalid sprite fetch penalty".to_string());
-    }
-    if !(0..=154).contains(&last_y) || !(0..=SCREEN_W as i32).contains(&last_x) {
-        return Err("save state has invalid window span position".to_string());
+    if lcd_x > 160 {
+        return Err("save state has invalid LCD x position".to_string());
     }
     if pending_stat_mode != 0xFF && pending_stat_mode > 3 || stat_delay > 4 {
         return Err("save state has invalid pending STAT update".to_string());
+    }
+    if tile_sel_glitch_ticks > 8 || engine_wait > 8 {
+        return Err("save state has invalid PPU engine timing".to_string());
     }
 
     Ok(Ppu {
@@ -351,39 +391,70 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
         mode,
         dot,
         mode_len,
-        mode3_x0,
-        scx_low,
-        rendered_x,
-        line_sprites,
-        line_sprite_penalty,
-        line_sprite_count,
+        mode2_len,
+        line_dot,
+        mode3_end_line_dot,
+        engine_tail,
+        first_line,
         vblank_interrupts,
         frame_buffer,
         cgb,
-        cgb_hw: cgb,
+        cgb_hw,
         bg_pal,
         obj_pal,
-        rgb_buffer: vec![0; SCREEN_W * SCREEN_H * 3],
-        row: [RowPixel::default(); SCREEN_W],
-        win_wy_triggered,
-        win_wx_triggered,
-        win_current_wy,
-        win_current_wx,
-        last_y,
-        last_x,
+        rgb_buffer: vec![0; 160 * 144 * 3],
         shadow_lcdc,
         shadow_stat,
         shadow_lyc,
         shadow_wy,
         shadow_wx,
-        shadow_scx,
         pending_stat_mode,
         stat_delay,
-        render_time,
-        pixel_overflow,
-        mode2_len,
-        fetch_hist,
-        first_line,
+        recent: [crate::devices::ppu::RecentPixel::default(); 3],
+        recent_count: 0,
+        bg_fifo,
+        oam_fifo,
+        position_in_line,
+        window_y,
+        window_tile_x,
+        fetcher_y,
+        current_tile,
+        current_tile_attributes,
+        current_tile_data,
+        fetcher_state,
+        last_tileset,
+        last_tile_index_address,
+        last_tile_data_address,
+        data_for_sel_glitch,
+        cgb_wx_glitch,
+        window_is_being_fetched,
+        line_has_fractional_scrolling,
+        insert_bg_pixel,
+        disable_window_pixel_insertion_glitch,
+        wx_triggered,
+        wy_triggered,
+        wy_just_checked,
+        wx_just_changed,
+        wx_166_interrupt_glitch,
+        tile_sel_glitch_ticks,
+        lcd_x,
+        visible_objs,
+        objects_x,
+        objects_y,
+        n_visible_objs,
+        orig_n_visible_objs,
+        mode2_y_bus,
+        object_flags,
+        object_tile_data,
+        object_low_line_address,
+        during_object_fetch,
+        object_fetch_aborted,
+        engine_phase,
+        engine_wait,
+        pal_glitch_active: false,
+        pal_glitch_off: 0,
+        pal_glitch_value: 0,
+        pal_glitch_dot: 0,
     })
 }
 
@@ -717,30 +788,46 @@ mod tests {
     }
 
     #[test]
-    fn ppu_state_rejects_impossible_sprite_count_and_dot() {
+    fn ppu_state_round_trips_and_validates_engine_fields() {
         let mut io = [0u8; 0x80];
         io[0x40] = 0x91;
+        let mut vram = [0u8; 0x4000];
+        let mut oam = [0u8; 0xA0];
         let mut ppu = Ppu::new();
         ppu.boot_start(&mut io);
-        ppu.step(80, &mut io, &mut [0u8; 0x4000], &mut [0u8; 0xA0]); // in mode 3
-
+        ppu.step(80, &mut io, &mut vram, &mut oam); // mode 3, engine running
         let mut w = Writer::new();
         save_ppu(&mut w, &ppu);
         let mut r = Reader::new(w.as_bytes());
-        assert!(load_ppu(&mut r).is_ok(), "valid PPU state loads");
+        let restored = load_ppu(&mut r).unwrap();
+        r.finish().unwrap();
+        assert_eq!(restored.mode, 3);
+        assert_eq!(restored.dot, ppu.dot);
+        assert_eq!(restored.position_in_line, ppu.position_in_line);
 
-        // ly (1) + mode (1) + dot (4) + mode_len (4) + mode3_x0 (4) +
-        // scx_low (1) + rendered_x (4) + 10 sprites * 6 bytes, then
-        // line_sprite_count.
-        let count_off = 1 + 1 + 4 + 4 + 4 + 1 + 4 + 10 * 6;
-        let mut bad = w.as_bytes().to_vec();
-        bad[count_off..count_off + 4].copy_from_slice(&11u32.to_le_bytes());
-        let mut r = Reader::new(&bad);
-        assert!(load_ppu(&mut r).is_err(), "11 sprites must be rejected");
+        let mut bad = Ppu::new();
+        bad.mode = 3;
+        bad.dot = 9999;
+        let mut w = Writer::new();
+        save_ppu(&mut w, &bad);
+        let mut r = Reader::new(w.as_bytes());
+        assert!(
+            load_ppu(&mut r).is_err(),
+            "huge mode-3 dot must be rejected"
+        );
 
-        let mut bad = w.as_bytes().to_vec();
-        bad[2..6].copy_from_slice(&u32::MAX.to_le_bytes()); // dot
-        let mut r = Reader::new(&bad);
-        assert!(load_ppu(&mut r).is_err(), "huge dot must be rejected");
+        let mut bad = Ppu::new();
+        bad.bg_fifo.size = 9;
+        let mut w = Writer::new();
+        save_ppu(&mut w, &bad);
+        let mut r = Reader::new(w.as_bytes());
+        assert!(load_ppu(&mut r).is_err(), "oversized FIFO must be rejected");
+
+        let mut bad = Ppu::new();
+        bad.n_visible_objs = 11;
+        let mut w = Writer::new();
+        save_ppu(&mut w, &bad);
+        let mut r = Reader::new(w.as_bytes());
+        assert!(load_ppu(&mut r).is_err(), "11 objects must be rejected");
     }
 }

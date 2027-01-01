@@ -20,7 +20,7 @@ platforms/
                    (accuracy, fetch_test_roms, gba-diag, gba-disasm, ...)
   wasm/            wasm-bindgen bindings and the browser demo (web/)
 docs/
-  accuracy.md      Generated accuracy suite results (current baseline 154/313)
+  accuracy.md      Generated accuracy suite results (current baseline 168/313)
   provenance.md    Source map and porting record for each emulated subsystem
   gba/             Hardware notes (boot, BIOS, DMA, I/O, RTC) and pinned
                    verification runs
@@ -54,7 +54,7 @@ The Game Boy CPU is stepped per M-cycle: blargg's cpu_instrs, instr_timing,
 mem_timing, mem_timing-2 and halt_bug pass, as do every non-skipped mooneye
 acceptance (66/66), emulator-only (28/28) and misc (5/5) test. dmg-acid2 and
 cgb-acid2 pass, and mooneye's PPU timing tests are 12/12. Current accuracy is
-154/313 overall (`docs/accuracy.md` records the full suite results).
+168/313 overall (`docs/accuracy.md` records the full suite results).
 
 New emulation code is integer-only and deterministic. The remaining GB APU
 floating-point mixer is scheduled for replacement in v0.5.0; until then CI
@@ -151,10 +151,11 @@ is credited here rather than in individual commits.
 
 - **GBA timing** is approximate: no cartridge prefetch buffer, no
   sequential/non-sequential distinction, DMA does not stall the CPU.
-- **Game Boy PPU** is dot-timed but still renders spans: dmg-acid2,
-  cgb-acid2 and mooneye `ppu/` pass, while Mealybug is 9/32 DMG and 11/32
-  CGB. The remaining failures are window/OBJ-enable/fetch timing and CGB
-  fetcher variants; a full SameBoy-style fetcher/FIFO port is planned.
+- **Game Boy PPU** now renders through a dot-driven FIFO/fetcher ported
+  from SameBoy: dmg-acid2, cgb-acid2 and mooneye `ppu/` pass, and Mealybug is
+  15/32 DMG and 19/32 CGB. The remaining failures are LCDC mid-line
+  enable/disable and WX/WY window-change timing, plus a few CGB tile-select
+  variants.
 - **Audio accuracy**: the Game Boy APU still mixes in floating point; blargg
   dmg_sound, cgb_sound and oam_bug fail, only 4/32 sound singles pass, and
   SameSuite APU is largely failing. The GBA PSG also lacks finer edge cases
