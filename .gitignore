@@ -9,6 +9,9 @@ platforms/wasm/web/pkg/
 *.ram
 *.state*
 
+# Recorded acceptance fixtures (compressed save states) belong in the tree
+!tests/fixtures/state/*.state.gz
+
 # ROMs: never commit any cartridge image, wherever it lives
 roms/**
 **/*.gba

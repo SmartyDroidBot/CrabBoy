@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Testing foundation (phase P0): the `phase-gate` binary runs executable
+  phase gates from `tests/gates/*.toml` and verifies golden hashes recorded in
+  `tests/golden/*.sha256` and fixture checksums in
+  `tests/fixtures/checksums.sha256`; golden regression tests for the ARM
+  interpreter, softfloat, the PICA shader unit, the state codec and the GB/GBA
+  cores; P0 save-state fixtures with old-version compatibility tests;
+  property tests for container parsers, detection and the state codec; an
+  `insta` snapshot of the console catalogue; `criterion` interpreter
+  benchmarks; and a CI `gate` job. See `docs/testing.md`.
 - Nintendo 3DS core scaffolding on the `3ds` branch, behind the
   `crab-systems/ctr` feature: `ctr-core` loads a FIRM payload into physical
   memory, keeps LCD frame time (4,481,136 ARM11 cycles) and reports both

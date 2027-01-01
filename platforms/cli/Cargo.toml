@@ -40,6 +40,10 @@ path = "src/bin/ctr_diag.rs"
 name = "gba-disasm"
 path = "src/bin/gba_disasm.rs"
 
+[[bin]]
+name = "phase-gate"
+path = "src/bin/phase_gate.rs"
+
 [dependencies]
 emu-core = { workspace = true }
 crab-systems = { workspace = true, features = ["std"] }

@@ -1130,3 +1130,67 @@ fn thumb_exceptions_return_to_the_next_instruction() {
     assert_eq!(cpu.reg(15), 0x04);
     assert_eq!(cpu.reg(14), BASE + 2);
 }
+
+/// FNV-1a over the register file and the first page of memory.
+fn state_hash(cpu: &Cpu, bus: &Flat) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut bytes = Vec::new();
+    for r in 0..16 {
+        bytes.extend_from_slice(&cpu.reg(r).to_le_bytes());
+    }
+    bytes.extend_from_slice(&cpu.cpsr().to_le_bytes());
+    bytes.extend_from_slice(&bus.mem[..0x200]);
+    for b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Golden regression for the ARMv6K interpreter: a mixed ARM program and a
+/// mixed Thumb program must leave the same state as when P0 froze them.
+#[test]
+fn golden_interpreter_state_hashes() {
+    let (mut cpu, mut bus) = arm_on(
+        Arch::V6k,
+        &[
+            0xE3A0_000A, // mov  r0, #10
+            0xE3A0_1000, // mov  r1, #0
+            0xE3A0_2004, // mov  r2, #4
+            0xE081_1000, // add  r1, r1, r0
+            0xE52D_1004, // push {r1} (str r1, [sp, #-4]!)
+            0xE49D_3004, // pop  {r3} (ldr r3, [sp], #4)
+            0xE250_0001, // subs r0, r0, #1
+            0x1AFF_FFFB, // bne  add (index 3)
+            0xE3A0_4007, // mov  r4, #7
+            0xE004_4391, // mul  r4, r1, r3
+            0xE264_5001, // rsb  r5, r4, #1
+        ],
+    );
+    run(&mut cpu, &mut bus, 80);
+    assert_eq!(
+        state_hash(&cpu, &bus),
+        14_557_161_962_184_127_612,
+        "golden arm state hash"
+    );
+
+    let (mut cpu, mut bus) = thumb_on(
+        Arch::V6k,
+        &[
+            0x200Au16, // movs r0, #10
+            0x2100,    // movs r1, #0
+            0x1841,    // adds r1, r1, r0
+            0x3101,    // adds r1, #1
+            0x3801,    // subs r0, #1
+            0xD1FB,    // bne  index 2
+            0x2207,    // movs r2, #7
+            0x4351,    // muls r1, r2
+        ],
+    );
+    run(&mut cpu, &mut bus, 80);
+    assert_eq!(
+        state_hash(&cpu, &bus),
+        6_325_899_822_122_013,
+        "golden thumb state hash"
+    );
+}

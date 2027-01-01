@@ -457,4 +457,39 @@ mod tests {
         };
         assert!(load_with(gba_rom(), &opts).is_ok());
     }
+
+    /// Snapshot of the console catalogue, so a changed extension or name is
+    /// visible in review.
+    #[test]
+    fn kind_catalogue_snapshot() {
+        let lines: Vec<String> = Kind::ALL
+            .iter()
+            .map(|k| {
+                format!(
+                    "{}|{}|{}",
+                    k.name(),
+                    k.extension(),
+                    k.extensions().join(",")
+                )
+            })
+            .collect();
+        let name = if cfg!(feature = "ctr") {
+            "kind_catalogue_ctr"
+        } else {
+            "kind_catalogue"
+        };
+        insta::assert_snapshot!(name, lines.join("\n"));
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(128))]
+
+        /// Garbage input is refused or loaded without panicking, whatever the
+        /// feature set.
+        #[test]
+        fn arbitrary_images_never_panic(data in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..1024)) {
+            let _ = detect(&data);
+            let _ = load_with(data, &LoadOptions::default());
+        }
+    }
 }

@@ -206,4 +206,71 @@ mod tests {
         let mut r = Reader::new(w.as_bytes());
         assert!(r.bytes().is_err());
     }
+
+    fn fnv1a(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    /// Golden regression: the wire format must not change between phases.
+    #[test]
+    fn golden_state_codec_bytes() {
+        let mut w = Writer::new();
+        let mut x: u64 = 0x1234_5678_9ABC_DEF1;
+        for i in 0..64u32 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            match i % 8 {
+                0 => w.u8(x as u8),
+                1 => w.u16(x as u16),
+                2 => w.u32(x as u32),
+                3 => w.u64(x),
+                4 => w.bool(x & 1 != 0),
+                5 => w.bytes(&x.to_le_bytes()[..(x % 8) as usize]),
+                6 => w.str(&format!("s{}", x % 1000)),
+                _ => w.raw(&x.to_le_bytes()),
+            }
+        }
+        let bytes = w.into_bytes();
+        assert_eq!(bytes.len(), 323, "encoded length changed");
+        assert_eq!(
+            fnv1a(&bytes),
+            8_351_484_157_837_376_165,
+            "golden codec hash"
+        );
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
+
+        /// Arbitrary input never panics the reader, whatever the fields read.
+        #[test]
+        fn arbitrary_bytes_never_panic(data in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..512)) {
+            let mut r = Reader::new(&data);
+            let _ = r.u8();
+            let _ = r.u16();
+            let _ = r.u32();
+            let _ = r.u64();
+            let _ = r.bool();
+            let _ = r.bytes();
+            let _ = r.str();
+            let _ = r.array::<17>();
+            let _ = r.finish();
+        }
+
+        /// Arbitrary byte strings survive a bytes() round trip.
+        #[test]
+        fn bytes_round_trip(data in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..128)) {
+            let mut w = Writer::new();
+            w.bytes(&data);
+            let mut r = Reader::new(w.as_bytes());
+            proptest::prop_assert_eq!(r.bytes().unwrap(), data);
+            proptest::prop_assert!(r.finish().is_ok());
+        }
+    }
 }

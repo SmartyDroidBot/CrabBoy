@@ -459,3 +459,41 @@ fn fixed_point_conversions_round_and_saturate() {
     assert_eq!(f(f32::NEG_INFINITY).to_fixed(0, Round::Zero), i64::MIN);
     assert_eq!(F32(0x7FC0_0000).to_fixed(8, Round::Zero), 0);
 }
+
+/// Golden regression over every rounding mode and control combination. A
+/// change to rounding, NaN propagation or the flags changes the hash.
+#[test]
+fn golden_softfloat_sweep_hash() {
+    fn mix(h: &mut u64, bits: u64) {
+        *h ^= bits;
+        *h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let mut rng = Rng(0xC0FF_EE12_3456_789B);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let modes = [Round::Nearest, Round::Up, Round::Down, Round::Zero];
+    for round in modes {
+        for mode in 0..4u8 {
+            let mut env = Env {
+                round,
+                flush_to_zero: mode & 1 != 0,
+                default_nan: mode & 2 != 0,
+                flags: Flags::default(),
+            };
+            for _ in 0..150 {
+                let (a, b) = (rng.f32(), rng.f32());
+                let (x, y) = (F32(a), F32(b));
+                mix(&mut h, x.add(y, &mut env).0 as u64);
+                mix(&mut h, x.sub(y, &mut env).0 as u64);
+                mix(&mut h, x.mul(y, &mut env).0 as u64);
+                mix(&mut h, x.div(y, &mut env).0 as u64);
+                mix(&mut h, x.sqrt(&mut env).0 as u64);
+                mix(&mut h, x.rsqrt(&mut env).0 as u64);
+                mix(&mut h, x.exp2(&mut env).0 as u64);
+                mix(&mut h, x.log2(&mut env).0 as u64);
+                mix(&mut h, x.to_fixed(12, round) as u64);
+                mix(&mut h, env.flags.0 as u64);
+            }
+        }
+    }
+    assert_eq!(h, 7_366_781_594_038_500_817, "golden softfloat sweep hash");
+}

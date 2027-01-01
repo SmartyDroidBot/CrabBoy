@@ -1,0 +1,7 @@
+---
+source: crates/crab-systems/src/lib.rs
+expression: "lines.join(\"\\n\")"
+---
+gb|gb|gb
+gbc|gbc|gbc
+gba|gba|gba

@@ -729,4 +729,51 @@ mod tests {
             Stop::OutOfCode
         );
     }
+
+    /// Golden regression for the shader interpreter: arithmetic, a transform,
+    /// LITP/LG2/EX2 and a multiply, hashed bit for bit.
+    #[test]
+    fn golden_shader_program_hash() {
+        let mut code: Vec<u32> = (0..4).map(|row| op(0x02, 0, 0x20 + row, 0, row)).collect();
+        code.extend([
+            op(0x00, 0x10, 0, 1, 0),       // add r0, o0, o1
+            op(0x13, 2, 0x10, 0, 0),       // mov o2, r0
+            op(0x07, 0x11, 1, 0, 0),       // litp r1, v1
+            op(0x06, 0x12, 0x11, 0, 0),    // lg2 r2, r1
+            op(0x08, 0x12, 0x12, 0x11, 1), // mul r2, r2, r1
+            op(0x05, 3, 0x12, 0, 0),       // ex2 o3, r2
+            END,
+        ]);
+        let operands: Vec<u32> = (0..4)
+            .map(|row| PLAIN & !0xF | 8 >> row)
+            .chain([PLAIN, PLAIN, PLAIN, PLAIN, PLAIN, 0xE4 << 5 | 1 << 4 | 0xF])
+            .collect();
+        let mut uniforms = Uniforms::default();
+        for (i, row) in [
+            [2.5, 0.0, 0.0, 1.0],
+            [0.0, 3.25, 0.0, 2.0],
+            [0.0, 0.0, 4.5, 3.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            uniforms.float[i] = vec(row);
+        }
+        let mut unit = Unit::default();
+        unit.inputs[0] = vec([1.5, 2.25, 3.75, 1.0]);
+        unit.inputs[1] = vec([0.75, 5.0, 0.0, 1.0]);
+        assert_eq!(run(&code, &operands, &uniforms, &mut unit), Stop::End);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |bits: u32| {
+            h ^= bits as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        };
+        for reg in unit.outputs.iter().chain(unit.temps.iter()) {
+            for v in reg {
+                mix(v.0);
+            }
+        }
+        assert_eq!(h, 7_278_705_173_579_092_713, "golden shader program hash");
+    }
 }

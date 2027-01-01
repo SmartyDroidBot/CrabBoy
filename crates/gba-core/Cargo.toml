@@ -9,6 +9,9 @@ rust-version.workspace = true
 [dependencies]
 emu-core = { workspace = true }
 
+[dev-dependencies]
+flate2 = "1"
+
 [features]
 # Record I/O and RAM writes for the headless diagnostic tools.
 trace = []

@@ -137,6 +137,20 @@ jobs:
       - name: Clippy (wasm32)
         run: cargo clippy -p crab-wasm --target wasm32-unknown-unknown --locked --features crab-systems/ctr -- -D warnings
 
+  gate:
+    name: phase gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Run the current phase gate
+        run: cargo run --locked -p crab-cli --bin phase-gate -- check --phase P0
+
   fmt:
     runs-on: ubuntu-latest
     steps:

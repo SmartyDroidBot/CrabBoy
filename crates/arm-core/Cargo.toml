@@ -13,3 +13,8 @@ softfloat = { workspace = true }
 [dev-dependencies]
 # The ARM7TDMI serves as a differential oracle for the common ARMv4T subset.
 gba-core = { workspace = true }
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "interpreter"
+harness = false
