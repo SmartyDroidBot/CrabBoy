@@ -85,7 +85,7 @@ struct Palette {
     colors: [[u8; 4]; 4],
 }
 
-const PALETTES: [(&str, Palette); 4] = [
+const PALETTES: [(&str, Palette); 6] = [
     (
         "Original (grey-green)",
         Palette {
@@ -122,6 +122,28 @@ const PALETTES: [(&str, Palette); 4] = [
                 [0xAA, 0xAA, 0xAA, 0xFF],
                 [0x55, 0x55, 0x55, 0xFF],
                 [0, 0, 0, 0xFF],
+            ],
+        },
+    ),
+    (
+        "Game Boy Light (teal)",
+        Palette {
+            colors: [
+                [0xE8, 0xF8, 0xE8, 0xFF],
+                [0x78, 0xC8, 0xB8, 0xFF],
+                [0x30, 0x78, 0x78, 0xFF],
+                [0x08, 0x20, 0x30, 0xFF],
+            ],
+        },
+    ),
+    (
+        "Hi-contrast (green)",
+        Palette {
+            colors: [
+                [0xF8, 0xF8, 0xE0, 0xFF],
+                [0x70, 0xB0, 0x50, 0xFF],
+                [0x20, 0x58, 0x28, 0xFF],
+                [0x08, 0x10, 0x00, 0xFF],
             ],
         },
     ),

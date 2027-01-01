@@ -28,6 +28,8 @@ All notable changes to this project are documented here. The format follows
   exactly one frame and repaints.
 - CLI save-state flags: `crab run --state-load PATH` restores a state before
   the run and `--state-save PATH` writes one after it.
+- Desktop palette presets: added Game Boy Light (teal) and Hi-contrast
+  (green) DMG palettes to the View menu.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
