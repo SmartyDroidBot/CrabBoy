@@ -9,6 +9,58 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - `accuracy --dump-failures DIR` writes the frame of every failing screenshot
   test in the reference encoding for diffing.
+- `System::set_host_time` lets frontends seed a cartridge clock from the host;
+  desktop and browser call it before loading saved RTC data. GBA now exposes
+  its RTC state through `rtc_data`/`load_rtc`.
+- `docs/v1-checklist.md` tracks the supported v1.0.0 surface and open work.
+
+### Changed
+- GBA HBlank status, IRQ and DMA events now fire at dot 240 instead of the
+  start of the next scanline; DISPSTAT reports the VCOUNT-match flag.
+- GB save states are format version 5 (serial port output and the dot-timed
+  PPU state added); GBA save states are format version 7 (HBlank phase,
+  affine-dirty, halt request, BIOS prefetch word and boot mode added).
+- Moved GB SRAM file helpers out of `gb-core`; removed the stale
+  `scripts/pyboy_ref.py` helper and updated the agent guidelines and hardware
+  notes to match the current workspace.
+
+### Fixed
+- GBA reset keeps battery save data and the cartridge clock; desktop and
+  browser frontends flush saves before ROM switches, resets and exit, and the
+  browser quick-load writes restored saves back to IndexedDB.
+- GBA byte writes to IE, IF, IME, KEYCNT, DISPSTAT, timers, DMA and sound
+  registers now update their live state instead of only the raw shadow byte.
+- GBA `load_state` rejects mismatched memory-region lengths, invalid scanline
+  phase and trailing data instead of panicking, and rolls the machine back to
+  its previous state when loading fails.
+- GB save-state loading rejects impossible sprite counts, timings and APU
+  fields, and preserves the serial transfer byte. GB cartridge reads no longer
+  panic on ROMs shorter than 16 KiB.
+- GB CGB mode honours the OBJ BG-priority bit; the APU uses the correct 50%
+  duty pattern and wave-channel timer period; 2 KiB SRAM cartridges are
+  recognised and mirrored correctly.
+- Browser audio rebuilds its output when GBC double-speed changes the sample
+  rate, dropping at most one frame of audio during the switch.
+
+### GB/GBC PPU progress (v0.4.0 in progress)
+
+- Replaced the scanline PPU with a dot-timed mode machine: 80-dot mode 2,
+  172 + fine-scroll + per-sprite fetch penalties for mode 3, 204-dot mode 0,
+  the line-153/154 VBlank quirks and the 4-dot STAT/LY update delay. Mode 3
+  sprite fetch pauses (6-11 dots by X position) and fine-scroll latches now
+  drive the span renderer, with pixel emission delayed behind the fetcher.
+- OAM is blocked in modes 2/3 and VRAM in mode 3, including the delayed STAT
+  release window; LCD-enable line 0 runs mode 0 straight into mode 3.
+- Initialise post-boot VRAM with the decompressed Nintendo logo, registered
+  trademark tile and DMG boot tile map; corrected the CGB compatibility-mode
+  boot palettes (white entry byte order) and kept DMG carts on CGB hardware in
+  DMG rendering mode, with white CGB palette RAM for colour carts.
+- Accuracy baseline is now **124/313** (13 improvements, 0 regressions):
+  dmg-acid2 and cgb-acid2 pass, mooneye PPU acceptance is 10/12, and
+  `blargg/oam_bug/1-lcd_sync`, both m2_win_en_toggle tests and both
+  m3_scx_low_3_bits tests pass. Remaining work is tracked under v0.4.0 in
+  `ROADMAP.md` (mid-scanline tile/SCX/SCY mixing, window corner cases,
+  remaining sprite-timing tests).
 
 ## [0.3.0] - 2026-09-14
 

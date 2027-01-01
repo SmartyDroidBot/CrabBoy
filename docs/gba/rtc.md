@@ -38,5 +38,8 @@ then flips SIO to an input for the reply.
 ## Time base
 
 The clock counts emulated cycles (16,777,216 per second) from a fixed
-2000-01-01 epoch, so a run is reproducible. Frontends can seed it from the
-host clock with `Rtc::set_unix_time`; the value is part of the save state.
+2000-01-01 epoch, so a run is reproducible. `Rtc::set_unix_time` seeds it from
+the host clock; desktop and browser frontends do this at ROM load and persist
+the 32-byte state through `System::rtc_data`/`System::load_rtc` (the `.rtc`
+file or IndexedDB entry wins over the host seed). Headless CLI runs leave the
+deterministic epoch in place. The value is part of the save state.

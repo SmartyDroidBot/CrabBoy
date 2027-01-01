@@ -38,7 +38,7 @@ the current test-suite results.
 | `crab` CLI | yes | yes | yes |
 | Browser (wasm) | yes | yes | yes |
 | Boots commercial games | yes | yes | yes (HLE BIOS, or a user-supplied `gba_bios.bin`) |
-| Playable | yes (Pokémon Red) | yes (Pokémon Crystal) | Pokémon Emerald/Ruby intro, title and menus render and play with sound |
+| Playable | yes (Pokémon Red) | yes (Pokémon Crystal) | Boots and renders Pokémon Emerald/Ruby intro, title and menus with sound; full-game completion is a v1.0 gate and is not yet verified in CI |
 | Save types | MBC1/2/3/5 battery RAM, MBC3 RTC | same | SRAM, Flash 64K/128K, EEPROM 512 B/8 KB, cartridge RTC |
 | Save states | yes | yes | yes |
 | Audio | four channels | four channels | four channels + DirectSound FIFOs |
@@ -53,8 +53,10 @@ mem_timing, mem_timing-2 and halt_bug pass, as does every mooneye acceptance
 test outside `ppu/` (OAM DMA, timer, serial and interrupt timing included).
 `docs/accuracy.md` records the full suite results.
 
-Emulation is integer-only and deterministic: CI checks that x86_64, aarch64
-and wasm builds produce bit-identical frames.
+New emulation code is integer-only and deterministic. The remaining GB APU
+floating-point mixer is scheduled for replacement in v0.5.0; until then CI
+checks that x86_64, aarch64 and wasm builds produce bit-identical frames for
+the smoke-test ROMs.
 
 ## Download
 
@@ -151,23 +153,26 @@ commits.
   the GBA PSG lacks the finer edge cases (sweep and length quirks); both
   are milestones on the roadmap.
 - **CGB double-speed audio** is emitted at 16384 Hz (the native CGB APU rate
-  when the CPU switches to double speed). Frontends resample to a fixed
-  output rate and must honour `System::audio_rate()`.
+  when the CPU switches to double speed). Frontends must honour
+  `System::audio_rate()` changes mid-run; desktop resamples and the browser
+  rebuilds its `AudioContext` when the rate changes.
 
 ## Design
 
-- `emu_core::System` is the uniform interface every console core implements, so
-  frontends can host any console behind one `Box<dyn System>`.
+- `emu_core::System` is the stable frontend contract every console core
+  implements, so frontends can host any console behind one `Box<dyn System>`.
 - `crab_systems::detect` identifies a ROM from its header bytes and
   `crab_systems::load_with` builds the matching system, so no frontend knows
   about individual cores.
-- `emu_core::Device` is the uniform interface for pluggable peripherals
-  (PPU, timer, APU, joypad). Devices tick with an abstract `Bus` and downcast
-  via `as_any_mut()` to the concrete bus.
+- `emu_core::Device`, `Bus` and `Host` are legacy/internal abstractions, not
+  part of the frontend contract. The GBA core has its own bus traits, and
+  frontends poll `System` rather than pushing through `Host`.
 - `emu_core::Button` is a shared logical input set that each core maps to its
   own bitmask; cores ignore buttons they do not have.
-- The emulation path is integer-only and deterministic: the same number of
-  master cycles produces the same state on every platform and in WebAssembly.
+- Determinism is enforced with frame hashes from x86_64, aarch64 and wasm
+  builds. The same number of master cycles must produce the same state on
+  every platform; the GB APU float mixer is the one documented exception
+  until v0.5.0.
 
 ## License
 
