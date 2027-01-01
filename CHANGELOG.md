@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   from a portable `crabbox.toml` beside the executable when present, else
   `%APPDATA%\CrabBoy\config.toml` (or `~/.config/CrabBoy/config.toml`), and
   writes it back on exit.
+- Desktop audio and display controls: master volume slider and mute toggle
+  (menu, persisted via settings) and fullscreen toggle (View menu or F11),
+  with audio gain applied before the ring buffer.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write

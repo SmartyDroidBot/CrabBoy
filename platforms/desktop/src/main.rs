@@ -157,6 +157,7 @@ struct CrabBoyApp {
     last_title: String,
     audio: Option<AudioOutput>,
     settings: emu_core::config::Settings,
+    was_fullscreen: bool,
 }
 
 impl CrabBoyApp {
@@ -198,6 +199,7 @@ impl CrabBoyApp {
             last_title: String::new(),
             audio,
             settings: emu_core::config::Settings::default(),
+            was_fullscreen: false,
         };
         if let Some(path) = rom_path {
             app.load_rom(&path, &cc.egui_ctx);
@@ -374,10 +376,16 @@ impl CrabBoyApp {
             system.run_frame();
             self.frame_count += 1;
             self.fps_frames += 1;
-            let audio = system.take_audio();
-            if !self.fast_forward {
+            let mut samples = system.take_audio().samples;
+            if !self.fast_forward && !self.settings.muted {
+                if self.settings.master_volume < 100 {
+                    let gain = self.settings.master_volume as f32 / 100.0;
+                    for s in &mut samples {
+                        *s *= gain;
+                    }
+                }
                 if let Some(out) = &mut self.audio {
-                    out.push(&audio.samples, system.audio_rate());
+                    out.push(&samples, system.audio_rate());
                 }
             }
             system.sram_changed()
@@ -494,6 +502,7 @@ impl CrabBoyApp {
                 egui::Key::F4 => self.state_key(3, shift),
                 egui::Key::F5 => self.save_slot(".stateq"),
                 egui::Key::F9 => self.load_slot(".stateq"),
+                egui::Key::F11 => self.settings.fullscreen = !self.settings.fullscreen,
                 _ => {}
             }
         }
@@ -585,6 +594,10 @@ impl eframe::App for CrabBoyApp {
         self.last_frame = now;
 
         self.handle_input(ctx);
+        if self.settings.fullscreen != self.was_fullscreen {
+            self.was_fullscreen = self.settings.fullscreen;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.settings.fullscreen));
+        }
         self.advance(ctx, dt);
 
         if now.duration_since(self.last_fps).as_secs_f64() >= 1.0 {
@@ -646,8 +659,15 @@ impl eframe::App for CrabBoyApp {
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.paused, "Pause");
                     ui.checkbox(&mut self.fast_forward, "Fast-forward");
+                    ui.checkbox(&mut self.settings.fullscreen, "Fullscreen (F11)");
                     ui.separator();
                     self.palette_ui(ui);
+                });
+                ui.menu_button("Audio", |ui| {
+                    ui.checkbox(&mut self.settings.muted, "Mute");
+                    ui.add(
+                        egui::Slider::new(&mut self.settings.master_volume, 0..=100).text("Volume"),
+                    );
                 });
                 ui.menu_button("Help", |ui| {
                     ui.label("Controls:");
@@ -658,6 +678,7 @@ impl eframe::App for CrabBoyApp {
                     ui.label("P: Pause    R: Reset    F: Fast-forward");
                     ui.label("F1-F4: Save state    Shift+F1-F4: Load state");
                     ui.label("F5: Quick save    F9: Quick load");
+                    ui.label("F11: Fullscreen");
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(&self.status);
