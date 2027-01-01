@@ -158,6 +158,7 @@ struct CrabBoyApp {
     audio: Option<AudioOutput>,
     settings: emu_core::config::Settings,
     was_fullscreen: bool,
+    step_once: bool,
 }
 
 impl CrabBoyApp {
@@ -200,6 +201,7 @@ impl CrabBoyApp {
             audio,
             settings: emu_core::config::Settings::default(),
             was_fullscreen: false,
+            step_once: false,
         };
         if let Some(path) = rom_path {
             app.load_rom(&path, &cc.egui_ctx);
@@ -403,7 +405,15 @@ impl CrabBoyApp {
         }
         self.was_paused = self.paused;
         self.was_fast_forward = self.fast_forward;
-        if self.paused || self.system.is_none() {
+        if self.system.is_none() {
+            return;
+        }
+        if self.paused {
+            if self.step_once {
+                self.step_once = false;
+                self.run_frame();
+                ctx.request_repaint();
+            }
             return;
         }
         // A stall (file dialog, window drag) must not be replayed as a burst.
@@ -504,6 +514,7 @@ impl CrabBoyApp {
                 egui::Key::F9 => self.load_slot(".stateq"),
                 egui::Key::F11 => self.settings.fullscreen = !self.settings.fullscreen,
                 egui::Key::F12 => self.save_screenshot(),
+                egui::Key::F10 => self.step_once = true,
                 _ => {}
             }
         }
@@ -706,6 +717,10 @@ impl eframe::App for CrabBoyApp {
                     ui.checkbox(&mut self.paused, "Pause");
                     ui.checkbox(&mut self.fast_forward, "Fast-forward");
                     ui.checkbox(&mut self.settings.fullscreen, "Fullscreen (F11)");
+                    if ui.button("Frame Advance (F10)").clicked() {
+                        self.step_once = true;
+                        ui.close_menu();
+                    }
                     ui.checkbox(&mut self.settings.integer_scaling, "Integer scaling");
                     ui.separator();
                     self.palette_ui(ui);
@@ -725,7 +740,7 @@ impl eframe::App for CrabBoyApp {
                     ui.label("P: Pause    R: Reset    F: Fast-forward");
                     ui.label("F1-F4: Save state    Shift+F1-F4: Load state");
                     ui.label("F5: Quick save    F9: Quick load");
-                    ui.label("F11: Fullscreen    F12: Screenshot");
+                    ui.label("F11: Fullscreen    F12: Screenshot    F10: Frame advance");
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(&self.status);

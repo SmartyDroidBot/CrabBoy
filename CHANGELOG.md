@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
   current directory).
 - Desktop integer-scaling option: View -> Integer scaling snaps the display
   scale to whole multiples (persisted in settings).
+- Desktop frame advance: while paused, F10 or View -> Frame Advance runs
+  exactly one frame and repaints.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
