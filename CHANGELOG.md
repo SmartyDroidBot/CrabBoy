@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
 - Desktop audio and display controls: master volume slider and mute toggle
   (menu, persisted via settings) and fullscreen toggle (View menu or F11),
   with audio gain applied before the ring buffer.
+- Desktop screenshots: F12 or File -> Save Screenshot writes the current frame
+  as `screenshot-NNNNNN.png` into the configured screenshot directory (or the
+  current directory).
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write

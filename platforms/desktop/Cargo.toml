@@ -15,6 +15,7 @@ path = "src/main.rs"
 eframe = "0.28"
 rfd = "0.15"
 rodio = "0.19"
+png = "0.18"
 emu-core = { workspace = true }
 crab-systems = { workspace = true }
 

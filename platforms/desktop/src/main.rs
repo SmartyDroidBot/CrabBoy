@@ -503,6 +503,7 @@ impl CrabBoyApp {
                 egui::Key::F5 => self.save_slot(".stateq"),
                 egui::Key::F9 => self.load_slot(".stateq"),
                 egui::Key::F11 => self.settings.fullscreen = !self.settings.fullscreen,
+                egui::Key::F12 => self.save_screenshot(),
                 _ => {}
             }
         }
@@ -555,6 +556,44 @@ impl CrabBoyApp {
                 self.palette_name = name.to_string();
                 self.uploaded_frame = u64::MAX;
             }
+        }
+    }
+
+    /// Write the current frame as a PNG screenshot (in the configured
+    /// screenshot directory, or the current directory).
+    fn save_screenshot(&mut self) {
+        let Some(system) = &self.system else {
+            self.status = "No ROM loaded".to_string();
+            return;
+        };
+        let screen = system.screen();
+        let frame = system.frame();
+        let rgba = frame.to_rgba(&self.palette.colors);
+        let dir = self
+            .settings
+            .screenshot_dir
+            .clone()
+            .unwrap_or_else(|| ".".to_string());
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.status = format!("Screenshot failed: {e}");
+            return;
+        }
+        let path =
+            std::path::Path::new(&dir).join(format!("screenshot-{:06}.png", self.frame_count));
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, screen.width as u32, screen.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Err(e) = encoder
+            .write_header()
+            .and_then(|mut w| w.write_image_data(&rgba))
+        {
+            self.status = format!("Screenshot failed: {e}");
+            return;
+        }
+        match std::fs::write(&path, &out) {
+            Ok(()) => self.status = format!("Saved screenshot {}", path.display()),
+            Err(e) => self.status = format!("Screenshot failed: {e}"),
         }
     }
 
@@ -619,6 +658,10 @@ impl eframe::App for CrabBoyApp {
                         }
                         ui.close_menu();
                     }
+                    if ui.button("Save Screenshot (F12)").clicked() {
+                        self.save_screenshot();
+                        ui.close_menu();
+                    }
                     if ui.button("Reset").clicked() {
                         self.reset();
                         ui.close_menu();
@@ -678,7 +721,7 @@ impl eframe::App for CrabBoyApp {
                     ui.label("P: Pause    R: Reset    F: Fast-forward");
                     ui.label("F1-F4: Save state    Shift+F1-F4: Load state");
                     ui.label("F5: Quick save    F9: Quick load");
-                    ui.label("F11: Fullscreen");
+                    ui.label("F11: Fullscreen    F12: Screenshot");
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(&self.status);

@@ -1032,6 +1032,7 @@ dependencies = [
  "crab-systems",
  "eframe",
  "emu-core",
+ "png 0.18.1",
  "rfd",
  "rodio",
  "winresource",
