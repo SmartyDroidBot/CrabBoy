@@ -313,6 +313,19 @@ fn save_ppu(w: &mut Writer, p: &Ppu) {
     w.u8(p.pending_stat_mode);
     w.u8(p.stat_delay);
     w.bool(p.first_line);
+    for p in &p.line_sprite_penalty {
+        w.u8(*p as u8);
+    }
+    w.u32(p.render_time);
+    w.bool(p.pixel_overflow);
+    w.u32(p.mode2_len);
+    w.u32(p.fetch_hist.len() as u32);
+    for &(t, regs) in &p.fetch_hist {
+        w.u32(t);
+        w.u8(regs.lcdc);
+        w.u8(regs.scx);
+        w.u8(regs.scy);
+    }
 }
 
 fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
@@ -348,6 +361,32 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
     let pending_stat_mode = r.u8()?;
     let stat_delay = r.u8()?;
     let first_line = r.bool()?;
+    let mut line_sprite_penalty = [0u32; 10];
+    for p in line_sprite_penalty.iter_mut() {
+        *p = r.u8()? as u32;
+    }
+    let render_time = r.u32()?;
+    let pixel_overflow = r.bool()?;
+    let mode2_len = r.u32()?;
+    let hist_len = r.u32()? as usize;
+    if hist_len > 4096 {
+        return Err("save state has too many PPU fetch history entries".to_string());
+    }
+    let mut fetch_hist = Vec::with_capacity(hist_len);
+    let mut last_t = None;
+    for _ in 0..hist_len {
+        let t = r.u32()?;
+        let regs = crate::devices::ppu::FetchRegs {
+            lcdc: r.u8()?,
+            scx: r.u8()?,
+            scy: r.u8()?,
+        };
+        if t > render_time || last_t.is_some_and(|prev| t <= prev) {
+            return Err("save state has invalid PPU fetch history".to_string());
+        }
+        last_t = Some(t);
+        fetch_hist.push((t, regs));
+    }
 
     if line_sprite_count > line_sprites.len() {
         return Err("save state has more than 10 scanline sprites".to_string());
@@ -374,8 +413,19 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
     {
         return Err("save state has invalid mode-3 position".to_string());
     }
-    if mode == 3 && mode_len != 172 + 6 * line_sprite_count as u32 + (-mode3_x0) as u32 {
-        return Err("save state has inconsistent mode-3 length".to_string());
+    if mode == 3 {
+        let penalties = line_sprite_penalty[..line_sprite_count].iter().sum::<u32>();
+        let overlap = if penalties > 0 { 3 } else { 0 };
+        let expected = 172 + (-mode3_x0) as u32 + penalties - overlap;
+        if mode_len != expected {
+            return Err("save state has inconsistent mode-3 length".to_string());
+        }
+    }
+    if mode2_len != 76 && mode2_len != 80 {
+        return Err("save state has invalid mode-2 length".to_string());
+    }
+    if line_sprite_penalty.iter().any(|&p| p > 11) {
+        return Err("save state has invalid sprite fetch penalty".to_string());
     }
     if !(0..=154).contains(&last_y) || !(0..=SCREEN_W as i32).contains(&last_x) {
         return Err("save state has invalid window span position".to_string());
@@ -393,10 +443,12 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
         scx_low,
         rendered_x,
         line_sprites,
+        line_sprite_penalty,
         line_sprite_count,
         vblank_interrupts,
         frame_buffer,
         cgb,
+        cgb_hw: cgb,
         bg_pal,
         obj_pal,
         rgb_buffer: vec![0; SCREEN_W * SCREEN_H * 3],
@@ -415,6 +467,10 @@ fn load_ppu(r: &mut Reader) -> Result<Ppu, String> {
         shadow_scx,
         pending_stat_mode,
         stat_delay,
+        render_time,
+        pixel_overflow,
+        mode2_len,
+        fetch_hist,
         first_line,
     })
 }
@@ -663,7 +719,7 @@ fn save_bus(w: &mut Writer, b: &Bus) {
 }
 
 fn load_bus(r: &mut Reader) -> Result<Bus, String> {
-    Ok(Bus {
+    let mut bus = Bus {
         cart: load_cartridge(r)?,
         wram: r.fixed()?,
         vram: r.fixed()?,
@@ -691,7 +747,9 @@ fn load_bus(r: &mut Reader) -> Result<Bus, String> {
         hdma_src: r.u32()? as usize,
         hdma_dst: r.u32()? as usize,
         hdma_done_this_hblank: r.bool()?,
-    })
+    };
+    bus.ppu.cgb_hw = bus.is_cgb;
+    Ok(bus)
 }
 
 /// Serialize the full CPU + bus state into a self-contained byte vector.

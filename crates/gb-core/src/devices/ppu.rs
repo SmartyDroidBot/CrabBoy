@@ -12,6 +12,7 @@ pub const SCREEN_H: usize = 144;
 const LINE_LEN: u32 = 456;
 const MODE2_LEN: u32 = 80;
 const MODE3_BASE: u32 = 172;
+#[cfg(test)]
 const MODE0_BASE: u32 = 204;
 const BOOT_LINE154_LY0_LEN: u32 = 448;
 const BOOT_LINE153_LEN: u32 = 8;
@@ -43,19 +44,8 @@ fn in_window(lcdc: u8, wx: u8) -> bool {
     lcdc & LCDC_WIN_ENABLE != 0 && wx < 167
 }
 
-/// Sprite fetch penalty in T-cycles. Off-screen-right sprites (X >= 168) are
-/// not fetched and cost nothing.
-#[inline]
-fn sprite_penalty(x: i32, scx_low: u8) -> u32 {
-    if x >= 168 {
-        return 0;
-    }
-    if x < 0 {
-        return 0;
-    }
-    let aligned = (x + scx_low as i32) & 7;
-    6 + (5 - aligned).max(0) as u32
-}
+/// Flat sprite fetch cost in T-cycles.
+const SPRITE_FETCH_COST: u32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Sprite {
@@ -76,6 +66,14 @@ impl Default for Sprite {
             height: 8,
         }
     }
+}
+
+/// Register values sampled by the background tile fetcher.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct FetchRegs {
+    pub(crate) lcdc: u8,
+    pub(crate) scx: u8,
+    pub(crate) scy: u8,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -101,11 +99,16 @@ pub struct Ppu {
     pub(crate) scx_low: u8,
     pub(crate) rendered_x: i32,
     pub(crate) line_sprites: [Sprite; 10],
+    /// Per-sprite mode 3 penalty (alignment wait plus 6-dot fetch cost).
+    pub(crate) line_sprite_penalty: [u32; 10],
     pub line_sprite_count: usize,
     pub vblank_interrupts: u64,
     pub frame_buffer: [u8; SCREEN_W * SCREEN_H],
     /// True when rendering with CGB colour semantics.
     pub cgb: bool,
+    /// True on CGB hardware even when running a monochrome cartridge in
+    /// DMG compatibility mode (which selects boot compatibility colours).
+    pub cgb_hw: bool,
     /// Background palette RAM: 8 palettes × 4 colours × 2 bytes (RGB555).
     pub(crate) bg_pal: [u8; 64],
     /// Object palette RAM: 8 palettes × 4 colours × 2 bytes (RGB555).
@@ -131,6 +134,17 @@ pub struct Ppu {
     /// coincidence flag 4 T-cycles later. 0xFF means no update pending.
     pub(crate) pending_stat_mode: u8,
     pub(crate) stat_delay: u8,
+    /// Time since the current line's mode 3 began. The pixel pipeline can run
+    /// a few dots past the mode change boundary; STAT and the OAM/VRAM locks
+    /// still follow `mode`/`dot`.
+    pub(crate) render_time: u32,
+    pub(crate) pixel_overflow: bool,
+    /// Mode 2 duration for the current line (76 on line 0 after VBlank).
+    pub(crate) mode2_len: u32,
+    /// Register write history for the current line's pixel pipeline, keyed
+    /// by `render_time`.
+    pub(crate) fetch_hist: Vec<(u32, FetchRegs)>,
+
     /// Right after LCD enable, line 0 runs in mode 0 and jumps straight to
     /// mode 3, skipping mode 2, with STAT updated without the usual 4-dot lag.
     pub(crate) first_line: bool,
@@ -147,10 +161,12 @@ impl Ppu {
             scx_low: 0,
             rendered_x: 0,
             line_sprites: [Sprite::default(); 10],
+            line_sprite_penalty: [0; 10],
             line_sprite_count: 0,
             vblank_interrupts: 0,
             frame_buffer: [0; SCREEN_W * SCREEN_H],
             cgb: false,
+            cgb_hw: false,
             bg_pal: [0; 64],
             obj_pal: [0; 64],
             rgb_buffer: vec![0; SCREEN_W * SCREEN_H * 3],
@@ -169,6 +185,10 @@ impl Ppu {
             shadow_scx: 0,
             pending_stat_mode: 0xFF,
             stat_delay: 0,
+            render_time: 0,
+            pixel_overflow: false,
+            mode2_len: MODE2_LEN,
+            fetch_hist: Vec::new(),
             first_line: false,
         }
     }
@@ -196,7 +216,55 @@ impl Ppu {
         self.first_line = false;
         self.pending_stat_mode = 0xFF;
         self.stat_delay = 0;
+        self.render_time = 0;
+        self.pixel_overflow = false;
+        self.mode2_len = MODE2_LEN;
+        self.fetch_hist.clear();
         self.reset_window_frame();
+    }
+
+    fn fetch_regs(io: &[u8; 0x80]) -> FetchRegs {
+        FetchRegs {
+            lcdc: io[0x40],
+            scx: io[0x43],
+            scy: io[0x42],
+        }
+    }
+
+    fn record_fetch_regs(&mut self, io: &[u8; 0x80]) {
+        let regs = Self::fetch_regs(io);
+        if self
+            .fetch_hist
+            .last()
+            .is_some_and(|(_, last)| *last == regs)
+        {
+            return;
+        }
+        let t = self.render_time;
+        if self
+            .fetch_hist
+            .last()
+            .is_some_and(|(last_t, _)| *last_t == t)
+        {
+            self.fetch_hist.pop();
+        }
+        self.fetch_hist.push((t, regs));
+    }
+
+    fn regs_at(&self, t: u32, fallback: &[u8; 0x80]) -> FetchRegs {
+        let mut out = self
+            .fetch_hist
+            .first()
+            .map(|(_, r)| *r)
+            .unwrap_or_else(|| Self::fetch_regs(fallback));
+        for &(ts, regs) in &self.fetch_hist {
+            if ts <= t {
+                out = regs;
+            } else {
+                break;
+            }
+        }
+        out
     }
 
     /// Resolve the address of a palette register (0xFF68–0xFF6B) read.
@@ -238,6 +306,39 @@ impl Ppu {
         }
     }
 
+    /// DMG palette register write (`BGP`, `OBP0`, `OBP1`). A write landing on
+    /// the dot where a pixel is being rendered makes that pixel use the OR of
+    /// the previous and new register bytes.
+    pub(crate) fn write_dmg_palette(&mut self, addr: u16, value: u8, io: &mut [u8; 0x80]) {
+        let off = (addr - 0xFF47) as usize;
+        let old = io[0x47 + off];
+        io[0x47 + off] = value;
+        if old != value
+            && !self.cgb_hw
+            && (self.mode == 3 || self.pixel_overflow)
+            && self.rendered_x > 0
+        {
+            let x = self.rendered_x - 1;
+            if x >= 0
+                && x < SCREEN_W as i32
+                && self.pixel_output_time(x as u32) == self.render_time
+                && self.ly < SCREEN_H as u8
+            {
+                let p = self.row[x as usize];
+                let use_reg = if p.is_obj { 1 + (p.pal & 1) } else { 0 };
+                if usize::from(use_reg) == off {
+                    let pal = old | value;
+                    let shade = (pal >> (p.color * 2)) & 3;
+                    let pal_idx = if p.is_obj { 8 + (p.pal & 1) } else { 0 };
+                    let rgb = self.palette_rgb(pal_idx, shade);
+                    let idx = self.ly as usize * SCREEN_W + x as usize;
+                    self.frame_buffer[idx] = shade;
+                    self.rgb_buffer[idx * 3..idx * 3 + 3].copy_from_slice(&rgb);
+                }
+            }
+        }
+    }
+
     /// Decode a palette RAM entry into RGB888. `pal_idx` is 0–7 for the BG
     /// palettes or 8–15 for the OBJ palettes; `col` is the 2-bit colour index.
     fn palette_rgb(&self, pal_idx: u8, col: u8) -> [u8; 3] {
@@ -258,16 +359,28 @@ impl Ppu {
         ]
     }
 
-    /// OAM is inaccessible in mode 2/3 and stays locked until the delayed
-    /// STAT update leaves those modes.
+    /// OAM reads are inaccessible from the internal entry into mode 2 until
+    /// the delayed STAT update leaves mode 3.
     pub(crate) fn oam_locked(&self) -> bool {
         self.mode >= 2 || (self.shadow_stat & 3) >= 2
     }
 
-    /// VRAM is inaccessible in mode 3 and stays locked until the delayed
-    /// STAT update reports mode 0/1/2.
+    /// OAM writes become inaccessible with the delayed STAT update and open
+    /// for the four dots between internal mode 3 entry and that update.
+    pub(crate) fn oam_write_locked(&self) -> bool {
+        let stat_mode = self.shadow_stat & 3;
+        stat_mode == 3 || (stat_mode == 2 && self.mode == 2)
+    }
+
+    /// VRAM reads are inaccessible from internal mode 3 entry until the
+    /// delayed STAT update reports mode 0/1/2.
     pub(crate) fn vram_locked(&self) -> bool {
         self.mode == 3 || (self.shadow_stat & 3) == 3
+    }
+
+    /// VRAM writes are blocked only while STAT itself reports mode 3.
+    pub(crate) fn vram_write_locked(&self) -> bool {
+        (self.shadow_stat & 3) == 3
     }
 
     fn reset_window_frame(&mut self) {
@@ -475,6 +588,9 @@ impl Ppu {
         if io[0x40] & LCDC_ENABLE == 0 {
             return;
         }
+        if self.mode == 3 || self.pixel_overflow {
+            self.record_fetch_regs(io);
+        }
         let mut remaining = cycles;
         while remaining > 0 {
             let mut left = self.mode_len.saturating_sub(self.dot).max(1);
@@ -486,6 +602,10 @@ impl Ppu {
                 self.advance_mode3(chunk, io, vram, oam);
             } else {
                 self.dot += chunk;
+                if self.mode == 0 && self.pixel_overflow {
+                    self.render_time += chunk;
+                    self.emit_pixels(io, vram, oam);
+                }
             }
             remaining -= chunk;
             if self.pending_stat_mode != 0xFF {
@@ -521,6 +641,7 @@ impl Ppu {
 
     fn end_mode0(&mut self, io: &mut [u8; 0x80]) {
         // finishScanline: HBlank ends, horizontal window offset resets.
+        self.pixel_overflow = false;
         self.last_x = 0;
         self.win_current_wx = 0;
 
@@ -531,6 +652,7 @@ impl Ppu {
 
         if self.ly < SCREEN_H as u8 {
             self.mode = 2;
+            self.mode2_len = MODE2_LEN;
             self.mode_len = MODE2_LEN;
         } else {
             self.mode = 1;
@@ -559,7 +681,9 @@ impl Ppu {
             self.ly = 0;
             io[0x44] = 0;
             self.mode = 2;
-            MODE2_LEN
+            // Line 0's mode 2 is four dots shorter than normal lines.
+            self.mode2_len = MODE2_LEN - 4;
+            self.mode2_len
         } else if self.ly == 154 {
             io[0x44] = 0;
             BOOT_LINE154_LY0_LEN
@@ -580,30 +704,64 @@ impl Ppu {
         self.schedule_stat_mode(3);
     }
 
+    /// Compute the per-sprite mode 3 fetch penalties. A sprite's alignment
+    /// wait depends on the background tile containing its leftmost pixel and
+    /// is only paid once per tile; every sprite also pays a flat 6-dot fetch.
+    fn compute_sprite_penalties(&mut self, io: &[u8; 0x80]) {
+        let scx = io[0x43] as i32;
+        let mut last_tile: Option<i32> = None;
+        for i in 0..self.line_sprite_count {
+            let raw_x = self.line_sprites[i].x as i32;
+            self.line_sprite_penalty[i] = 0;
+            if raw_x >= 168 {
+                continue;
+            }
+            let pixel_x = raw_x - 8;
+            let tile = (pixel_x + scx).div_euclid(8) & 31;
+            let align = if last_tile == Some(tile) {
+                0
+            } else if raw_x == 0 {
+                5
+            } else {
+                let col = (pixel_x + scx).rem_euclid(8);
+                (5 - col).max(0) as u32
+            };
+            last_tile = Some(tile);
+            self.line_sprite_penalty[i] = SPRITE_FETCH_COST + align;
+        }
+    }
+
     fn begin_mode3(&mut self, io: &[u8; 0x80], oam: &[u8; 0xA0]) {
         self.scan_oam(io[0x40], oam);
         self.scx_low = io[0x43] & 7;
         let scx_low = self.scx_low as i32;
         self.mode = 3;
         self.mode3_x0 = -scx_low;
-        let mut penalty_total = 0u32;
-        for i in 0..self.line_sprite_count {
-            penalty_total += sprite_penalty(self.line_sprites[i].x as i32, self.scx_low);
-        }
-        self.mode_len = MODE3_BASE + scx_low as u32 + penalty_total;
+        self.compute_sprite_penalties(io);
+        let penalty_total: u32 = self.line_sprite_penalty[..self.line_sprite_count]
+            .iter()
+            .sum();
+        let sprite_overlap = if penalty_total > 0 { 3 } else { 0 };
+        self.mode_len = MODE3_BASE + scx_low as u32 + penalty_total - sprite_overlap;
         self.dot = 0;
+        self.render_time = 0;
+        self.pixel_overflow = false;
         self.rendered_x = 0;
+        self.fetch_hist.clear();
+        self.fetch_hist.push((0, Self::fetch_regs(io)));
     }
 
-    fn end_mode3(&mut self, io: &mut [u8; 0x80], vram: &[u8; 0x4000], oam: &[u8; 0xA0]) {
-        if self.rendered_x < SCREEN_W as i32 {
-            self.draw_range(self.rendered_x, SCREEN_W as i32, io, vram, oam);
-            self.rendered_x = SCREEN_W as i32;
-        }
+    fn end_mode3(&mut self, io: &mut [u8; 0x80], vram: &mut [u8; 0x4000], oam: &mut [u8; 0xA0]) {
+        let _ = (vram, oam);
+        let mode3_len = self.mode_len;
+        // Pixels are emitted by the pipeline's own clock and may trail the
+        // mode 3 boundary by a few dots; keep rendering into the start of
+        // mode 0 until the last pixel is out.
+        self.pixel_overflow = self.rendered_x < SCREEN_W as i32;
         self.mode = 0;
         self.dot = 0;
-        let scx_low = (io[0x43] & 7) as u32;
-        let mode0 = MODE0_BASE - 6 * self.line_sprite_count as u32 - scx_low;
+        // Mode 0 fills exactly the rest of the 456-dot scanline.
+        let mode0 = LINE_LEN - self.mode2_len - mode3_len;
         if self.first_line {
             // The first line after LCD enable is 4 dots shorter and updates
             // STAT immediately; normal 4-dot STAT lag starts with line 1.
@@ -621,7 +779,7 @@ impl Ppu {
     /// and each selected sprite pauses the stream by 6-11 dots when the
     /// fetcher reaches its left edge.
     fn pixel_output_time(&self, x: u32) -> u32 {
-        let mut t = 21 + self.scx_low as u32 + x;
+        let mut t = 19 + self.scx_low as u32 + x;
         for i in 0..self.line_sprite_count {
             let sx = self.line_sprites[i].x as i32;
             if sx >= 168 {
@@ -629,7 +787,7 @@ impl Ppu {
             }
             let trigger = (sx - 8).max(0) as u32;
             if trigger <= x {
-                t += sprite_penalty(sx, self.scx_low);
+                t += self.line_sprite_penalty[i];
             }
         }
         t
@@ -643,14 +801,22 @@ impl Ppu {
         oam: &[u8; 0xA0],
     ) {
         self.dot += chunk;
+        self.render_time += chunk;
+        self.emit_pixels(io, vram, oam);
+    }
+
+    fn emit_pixels(&mut self, io: &[u8; 0x80], vram: &[u8; 0x4000], oam: &[u8; 0xA0]) {
         let old = self.rendered_x;
         while self.rendered_x < SCREEN_W as i32
-            && self.pixel_output_time(self.rendered_x as u32) <= self.dot
+            && self.pixel_output_time(self.rendered_x as u32) <= self.render_time
         {
             self.rendered_x += 1;
         }
         if self.rendered_x != old {
             self.draw_range(old, self.rendered_x, io, vram, oam);
+        }
+        if self.rendered_x >= SCREEN_W as i32 {
+            self.pixel_overflow = false;
         }
     }
 
@@ -767,14 +933,115 @@ impl Ppu {
         if start >= end {
             return;
         }
-        let lcdc = io[0x40];
-        let map_base = if is_window {
-            if lcdc & LCDC_WIN_MAP != 0 {
+        if is_window {
+            self.draw_window_legacy(start, end, sx, sy, io, vram);
+            return;
+        }
+        let scx_low = self.scx_low as i32;
+        let y = self.ly as i32;
+        let cgb = self.cgb;
+        let current_lcdc = io[0x40];
+        let mut pauses: [(u32, u32); 10] = [(0, 0); 10];
+        for (i, slot) in pauses.iter_mut().enumerate().take(self.line_sprite_count) {
+            let raw_x = self.line_sprites[i].x as i32;
+            if raw_x < 168 {
+                let trigger = (11 + scx_low + raw_x).max(0) as u32;
+                *slot = (trigger, self.line_sprite_penalty[i]);
+            }
+        }
+        for x in start..end {
+            let j = x as i32 + scx_low;
+            let k = j.div_euclid(8);
+            let col = j.rem_euclid(8) as u32;
+            let nominal = 11 + 8 * k as u32;
+            let mut pause = 0u32;
+            for &(trigger, penalty) in pauses.iter().take(self.line_sprite_count) {
+                if trigger < nominal {
+                    pause += penalty;
+                }
+            }
+            let f = nominal + pause;
+            // CGB hardware samples the fetcher stages two dots ahead of DMG.
+            let shift = if self.cgb_hw { 2 } else { 0 };
+            let f = f.saturating_sub(shift);
+            let r_map = self.regs_at(f, io);
+            let r_low = self.regs_at(f + 2, io);
+            let r_high = self.regs_at(f + 4, io);
+
+            let map_base = if r_map.lcdc & LCDC_BG_MAP != 0 {
                 0x1C00
             } else {
                 0x1800
+            };
+            let top_x = (((r_map.scx >> 3) as i32 + k) & 0x1F) as usize;
+            let top_y = (((y + r_map.scy as i32) >> 3) & 0x1F) as usize;
+            let map_idx = map_base + top_y * 32 + top_x;
+            let tile_num = vram[map_idx];
+            let attr = if cgb { vram[0x2000 + map_idx] } else { 0 };
+            let mut pal = 0u8;
+            let mut bg_prio = false;
+            let mut bank = 0usize;
+            let mut vflip = false;
+            let mut hflip = false;
+            if cgb {
+                pal = attr & 7;
+                if attr & 0x80 != 0 && current_lcdc & LCDC_BG_ENABLE != 0 {
+                    bg_prio = true;
+                }
+                if attr & 0x08 != 0 {
+                    bank = 0x2000;
+                }
+                vflip = attr & 0x40 != 0;
+                hflip = attr & 0x20 != 0;
             }
-        } else if lcdc & LCDC_BG_MAP != 0 {
+            let bit = if hflip { col } else { 7 - col };
+            let row_base = y + r_low.scy as i32;
+            let row_low = if vflip {
+                7 - (row_base & 7)
+            } else {
+                row_base & 7
+            } as usize;
+            let tile_addr_low = if r_low.lcdc & LCDC_TILE_DATA != 0 {
+                bank + tile_num as usize * 16
+            } else {
+                bank + (0x1000i32 + (tile_num as i8 as i32) * 16) as usize
+            };
+            let addr_low = tile_addr_low + row_low * 2;
+            let lo = vram[addr_low];
+            let row_high_base = y + r_high.scy as i32;
+            let row_high = if vflip {
+                7 - (row_high_base & 7)
+            } else {
+                row_high_base & 7
+            } as usize;
+            let tile_addr_high = if r_high.lcdc & LCDC_TILE_DATA != 0 {
+                bank + tile_num as usize * 16
+            } else {
+                bank + (0x1000i32 + (tile_num as i8 as i32) * 16) as usize
+            };
+            let hi = vram[tile_addr_high + row_high * 2 + 1];
+            let color = ((hi >> bit) & 1) << 1 | ((lo >> bit) & 1);
+            self.row[x] = RowPixel {
+                color,
+                pal,
+                is_obj: false,
+                bg_prio,
+            };
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_window_legacy(
+        &mut self,
+        start: usize,
+        end: usize,
+        sx: i32,
+        sy: i32,
+        io: &[u8; 0x80],
+        vram: &[u8; 0x4000],
+    ) {
+        let lcdc = io[0x40];
+        let map_base = if lcdc & LCDC_WIN_MAP != 0 {
             0x1C00
         } else {
             0x1800
@@ -1005,9 +1272,10 @@ mod tests {
         }
         ppu.step(80, &mut io, &mut vram, &mut oam);
         assert_eq!(ppu.line_sprite_count, 2);
-        // 172 + 5 (SCX) + penalties for X=8 and X=16 at SCX=5 = 189 dots.
-        assert_eq!(ppu.mode_len, 189);
-        ppu.step(188, &mut io, &mut vram, &mut oam);
+        // 172 + 5 (SCX) + 6 + 6 (two sprites in an already aligned tile)
+        // - 3 (sprite-line fetch/STAT overlap) = 186 dots.
+        assert_eq!(ppu.mode_len, 186);
+        ppu.step(185, &mut io, &mut vram, &mut oam);
         assert_eq!(ppu.mode, 3);
         ppu.step(1, &mut io, &mut vram, &mut oam);
         assert_eq!(ppu.mode, 0);

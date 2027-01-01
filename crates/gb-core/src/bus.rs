@@ -135,6 +135,7 @@ impl Bus {
         // Only a CGB cartridge on CGB hardware gets CGB colour rendering; a
         // DMG cartridge on CGB hardware runs in DMG compatibility mode.
         bus.ppu.cgb = is_cgb && bus.cart.cgb_flag != 0;
+        bus.ppu.cgb_hw = is_cgb;
         bus.boot_state();
         if bus.ppu.cgb {
             // The CGB boot ROM clears palette RAM to white before handing
@@ -317,7 +318,7 @@ impl Bus {
         match addr {
             0x0000..=0x7FFF => self.cart.write(addr, value),
             0x8000..=0x9FFF => {
-                if !self.ppu.vram_locked() {
+                if !self.ppu.vram_write_locked() {
                     let off = self.vram_offset(addr);
                     self.vram[off] = value;
                 }
@@ -331,7 +332,7 @@ impl Bus {
                 let off = self.wram_offset(addr);
                 self.wram[off] = value;
             }
-            0xFE00..=0xFE9F if self.dma_active() || self.ppu.oam_locked() => {}
+            0xFE00..=0xFE9F if self.dma_active() || self.ppu.oam_write_locked() => {}
             0xFE00..=0xFE9F => self.oam[(addr - 0xFE00) as usize] = value,
             0xFEA0..=0xFEFF => {}
             0xFF00 => self.io[0x00] = value | 0xC0,
@@ -374,6 +375,9 @@ impl Bus {
             0xFF6A => self.io[0x6A] = value,
             0xFF6B => self.ppu.write_obj_pal(value, &mut self.io),
             0xFF70 => self.io[0x70] = value & 0x07,
+            0xFF47..=0xFF49 => {
+                self.ppu.write_dmg_palette(addr, value, &mut self.io);
+            }
             0xFF40..=0xFF4B => self.io[(addr - 0xFF00) as usize] = value,
             0xFF4C..=0xFF7F => self.io[(addr - 0xFF00) as usize] = value,
             0xFF80..=0xFFFE => self.hram[(addr - 0xFF80) as usize] = value,
