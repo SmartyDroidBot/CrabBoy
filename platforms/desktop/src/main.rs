@@ -1,4 +1,5 @@
 mod audio;
+mod config;
 
 use audio::AudioOutput;
 use eframe::egui;
@@ -155,6 +156,7 @@ struct CrabBoyApp {
     rom_title: String,
     last_title: String,
     audio: Option<AudioOutput>,
+    settings: emu_core::config::Settings,
 }
 
 impl CrabBoyApp {
@@ -195,6 +197,7 @@ impl CrabBoyApp {
             rom_title: String::new(),
             last_title: String::new(),
             audio,
+            settings: emu_core::config::Settings::default(),
         };
         if let Some(path) = rom_path {
             app.load_rom(&path, &cc.egui_ctx);
@@ -688,6 +691,7 @@ impl eframe::App for CrabBoyApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.flush_save();
+        config::save(&self.settings);
     }
 }
 
@@ -730,6 +734,10 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "CrabBoy Emulator",
         options,
-        Box::new(move |cc| Ok(Box::new(CrabBoyApp::new(cc, rom_path, bios_path, audio)))),
+        Box::new(move |cc| {
+            let mut app = CrabBoyApp::new(cc, rom_path, bios_path, audio);
+            app.settings = config::load();
+            Ok(Box::new(app))
+        }),
     )
 }

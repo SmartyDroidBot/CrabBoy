@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   override paths, recent ROMs, keyboard and gamepad bindings) with tolerant
   `key=value` text serialization, clamping/binding repair and a stable
   per-ROM content key for per-game settings.
+- Desktop settings persistence: the app loads `emu_core::config::Settings`
+  from a portable `crabbox.toml` beside the executable when present, else
+  `%APPDATA%\CrabBoy\config.toml` (or `~/.config/CrabBoy/config.toml`), and
+  writes it back on exit.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write
