@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- ARM JIT ALU blocks (phase P6): `arm-jit` gains `compile_arm_alu`/`run`,
+  translating straight-line ARM data-processing immediate blocks (AND, EOR,
+  SUB, ADD, CMP, CMN, ORR, MOV, MVN with optional S) into Cranelift IR with
+  exact result and NZCV flag semantics; unsupported instructions return
+  `None` for interpreter fallback. A differential test checks 300 random
+  blocks against `arm-core`'s interpreter for identical registers and CPSR.
 - Performance baseline (phase P5): `criterion` benches for the PICA shader
   interpreter and six-stage TEV combiners (`cargo bench -p pica -- --test`),
   and a `kind = "bench"` phase-gate check that runs a fixed GBA workload and

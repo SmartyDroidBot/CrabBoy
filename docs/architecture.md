@@ -37,8 +37,14 @@ architecture.rs` checks the manifests.
 - **CPU JIT** (`arm-jit`, Cranelift): opt-in through the `jit` feature of
   `crab-systems`. The crate refuses to compile for `wasm32` with
   `compile_error!`; the interpreter in `arm-core` is the only wasm backend
-  and the accuracy oracle for every JIT test. Phase P6 must reproduce the
-  interpreter's frame hashes.
+  and the accuracy oracle for every JIT test. `Jit::compile_arm_alu`
+  translates straight-line ARM data-processing immediate blocks (AND, EOR,
+  SUB, ADD, CMP, CMN, ORR, MOV, MVN, with or without S) into Cranelift IR and
+  `Jit::run` executes them on a register file and CPSR; any instruction
+  outside that subset returns `None` so the caller falls back to the
+  interpreter. A differential test runs 300 random ALU blocks through both
+  backends and requires identical registers and CPSR. Memory, branches,
+  Thumb, VFP and the rest of ARMv6K are still interpreter-only.
 - **Hardware renderer** (`gpu-wgpu`): consumes the decoded command stream
   from `emu_core::gpu::GpuSource` and validates shaders through `naga` with
   no GPU present, so CI checks shader generation headlessly. The software
