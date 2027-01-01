@@ -41,8 +41,9 @@ suffix (`v0.2.0-rc.1`) are published as pre-releases and skip Pages.
    and load a ROM.
 
 For the v1.0.0 release, also verify the definition of done in `ROADMAP.md`,
-delete the local `mgba-master/` reference checkout, and confirm no reference
-files appear in `git ls-files` or in any archive.
+confirm `docs/provenance.md` is current, and confirm that reference checkouts
+(under the gitignored `target/ref/` or `/mgba-master/`), ROMs and BIOS dumps
+appear in neither `git ls-files` nor any archive.
 
 Never move or delete a published tag. If a release is broken, fix forward
 with a patch version.

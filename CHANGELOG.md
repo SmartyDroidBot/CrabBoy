@@ -12,11 +12,31 @@ All notable changes to this project are documented here. The format follows
 - `System::set_host_time` lets frontends seed a cartridge clock from the host;
   desktop and browser call it before loading saved RTC data. GBA now exposes
   its RTC state through `rtc_data`/`load_rtc`.
-- `docs/v1-checklist.md` tracks the supported v1.0.0 surface and open work.
+- `docs/provenance.md` records the source map for every emulated subsystem.
 
 ### Changed
 - GBA HBlank status, IRQ and DMA events now fire at dot 240 instead of the
   start of the next scanline; DISPSTAT reports the VCOUNT-match flag.
+- Shared implementations replace duplicated core and tooling logic: the
+  save-state little-endian codec lives in `emu-core::state`, the GBA ARM and
+  Thumb decoders share one condition-code evaluator, both cores trim audio
+  backlog through `AudioBuffer::keep_newest`, and the desktop uses
+  `DMG_PALETTE`. Save-state formats are byte-for-byte unchanged.
+- `gba-diag` reuses the `crab-cli` input parser, FNV-1a hash and PNG/PPM
+  encoders. Its GBA I/O and RAM tracing now needs the opt-in `gba-trace`
+  feature, so the shipped `crab` and `accuracy` binaries no longer record
+  trace logs.
+- Documentation aligned with the current state: refreshed `README.md` status,
+  known issues and design notes; `ROADMAP.md` is now the single planning
+  document; `guidelines.md` adopts the reference-porting policy; updated
+  `docs/releasing.md` and GBA notes.
+
+### Removed
+- Unused `emu_core` APIs: `Host`, `Error`, `Bus`, `Addressable` and `Device`
+  traits, plus `Frame::to_rgb`/`set_row`/`fill`, `Button::label`,
+  `Screen::pixels`, `AudioBuffer::with_capacity`, `Kind::extension`, and the
+  unused GBA CPU `raw_pc`/`fiq`/`fiq_masked`.
+- `docs/v1-checklist.md`; its open items now live in `ROADMAP.md`.
 - GB save states are format version 5 (serial port output and the dot-timed
   PPU state added); GBA save states are format version 7 (HBlank phase,
   affine-dirty, halt request, BIOS prefetch word and boot mode added).

@@ -41,4 +41,5 @@ A BIOS image (`gba_bios.bin`, never committed) can serve as an oracle: run a
 the same registers and memory, and compare r0-r3 and the destination bytes.
 The affine routines, `MidiKey2Freq` and `ArcTan` are the first candidates,
 since their tables were reconstructed rather than dumped. These oracle tests
-are planned as `#[ignore]`d tests that skip when no image is present.
+are planned as `#[ignore]`d tests that skip when no image is present; they are
+not implemented yet (tracked in `ROADMAP.md`).

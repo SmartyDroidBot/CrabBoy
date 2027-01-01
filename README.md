@@ -20,8 +20,10 @@ platforms/
                    (accuracy, fetch_test_roms, gba-diag, gba-disasm, ...)
   wasm/            wasm-bindgen bindings and the browser demo (web/)
 docs/
-  gba/             Verified hardware notes (boot, BIOS, DMA, I/O, RTC) and the
-                   pinned verification runs
+  accuracy.md      Generated accuracy suite results (current baseline 154/313)
+  provenance.md    Source map and porting record for each emulated subsystem
+  gba/             Hardware notes (boot, BIOS, DMA, I/O, RTC) and pinned
+                   verification runs
   releasing.md     How a release is cut
 assets/            Logo and the generated icons (see assets/README.md)
 ```
@@ -49,14 +51,15 @@ suites and reaches the Pokémon Emerald and Ruby title screens and menus
 prefetch and precise wait states, the OBJ cycle budget, mosaic corner cases.
 
 The Game Boy CPU is stepped per M-cycle: blargg's cpu_instrs, instr_timing,
-mem_timing, mem_timing-2 and halt_bug pass, as does every mooneye acceptance
-test outside `ppu/` (OAM DMA, timer, serial and interrupt timing included).
-`docs/accuracy.md` records the full suite results.
+mem_timing, mem_timing-2 and halt_bug pass, as do every non-skipped mooneye
+acceptance (66/66), emulator-only (28/28) and misc (5/5) test. dmg-acid2 and
+cgb-acid2 pass, and mooneye's PPU timing tests are 12/12. Current accuracy is
+154/313 overall (`docs/accuracy.md` records the full suite results).
 
 New emulation code is integer-only and deterministic. The remaining GB APU
 floating-point mixer is scheduled for replacement in v0.5.0; until then CI
 checks that x86_64, aarch64 and wasm builds produce bit-identical frames for
-the smoke-test ROMs.
+the smoke-test ROMs. Reference ports are recorded in `docs/provenance.md`.
 
 ## Download
 
@@ -138,20 +141,24 @@ pure Rust with no C code. The remaining exceptions are host bindings:
 ## Contributing
 
 All contributors (humans and AI agents) must follow
-[`guidelines.md`](guidelines.md), including the pre-commit checklist and the
-EU-style commit message format. Parts of this project were written with the
-help of Claude (Anthropic), which is credited here rather than in individual
-commits.
+[`guidelines.md`](guidelines.md), including the pre-commit checklist, the
+reference-porting policy and the EU-style commit message format. Ported
+subsystem logic is recorded in [`docs/provenance.md`](docs/provenance.md).
+Parts of this project were written with the help of Claude (Anthropic), which
+is credited here rather than in individual commits.
 
 ## Known Issues
 
 - **GBA timing** is approximate: no cartridge prefetch buffer, no
   sequential/non-sequential distinction, DMA does not stall the CPU.
-- **Game Boy PPU** renders per scanline (no pixel FIFO yet): dmg-acid2,
-  cgb-acid2, the mealybug tests and mooneye's `ppu/` timing tests fail.
-- **Audio accuracy**: the Game Boy APU still mixes in floating point and
-  the GBA PSG lacks the finer edge cases (sweep and length quirks); both
-  are milestones on the roadmap.
+- **Game Boy PPU** is dot-timed but still renders spans: dmg-acid2,
+  cgb-acid2 and mooneye `ppu/` pass, while Mealybug is 9/32 DMG and 11/32
+  CGB. The remaining failures are window/OBJ-enable/fetch timing and CGB
+  fetcher variants; a full SameBoy-style fetcher/FIFO port is planned.
+- **Audio accuracy**: the Game Boy APU still mixes in floating point; blargg
+  dmg_sound, cgb_sound and oam_bug fail, only 4/32 sound singles pass, and
+  SameSuite APU is largely failing. The GBA PSG also lacks finer edge cases
+  (sweep and length quirks). Both are roadmap milestones.
 - **CGB double-speed audio** is emitted at 16384 Hz (the native CGB APU rate
   when the CPU switches to double speed). Frontends must honour
   `System::audio_rate()` changes mid-run; desktop resamples and the browser
@@ -164,9 +171,10 @@ commits.
 - `crab_systems::detect` identifies a ROM from its header bytes and
   `crab_systems::load_with` builds the matching system, so no frontend knows
   about individual cores.
-- `emu_core::Device`, `Bus` and `Host` are legacy/internal abstractions, not
-  part of the frontend contract. The GBA core has its own bus traits, and
-  frontends poll `System` rather than pushing through `Host`.
+- `emu_core` also provides the shared value types every core returns:
+  `Frame`/`DMG_PALETTE`, `AudioBuffer`, `Button`, `Screen` and the save-state
+  binary codec used by the GB and GBA formats. Each core owns its concrete
+  bus and devices; there is no cross-console bus or device trait.
 - `emu_core::Button` is a shared logical input set that each core maps to its
   own bitmask; cores ignore buttons they do not have.
 - Determinism is enforced with frame hashes from x86_64, aarch64 and wasm
