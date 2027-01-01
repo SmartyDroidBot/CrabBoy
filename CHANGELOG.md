@@ -30,6 +30,8 @@ All notable changes to this project are documented here. The format follows
   the run and `--state-save PATH` writes one after it.
 - Desktop palette presets: added Game Boy Light (teal) and Hi-contrast
   (green) DMG palettes to the View menu.
+- Desktop fast-forward speed is now configurable (1x-8x, persisted in
+  settings) instead of a fixed ~4x style burst.
 
 ### Added
 - Cheat-code support: `emu_core::cheat` parses Game Boy GameShark byte-write

@@ -441,8 +441,9 @@ impl CrabBoyApp {
         // A stall (file dialog, window drag) must not be replayed as a burst.
         let dt = dt.min(MAX_FRAME_DELTA);
         if self.fast_forward {
-            let n = (dt * 240.0).floor() as u32;
-            let n = n.clamp(1, 16);
+            let speed = 60.0 * self.settings.fast_forward_multiplier as f64;
+            let n = (dt * speed).floor() as u32;
+            let n = n.clamp(1, 32);
             for _ in 0..n {
                 self.run_frame();
             }
@@ -739,6 +740,10 @@ impl eframe::App for CrabBoyApp {
                     ui.checkbox(&mut self.paused, "Pause");
                     ui.checkbox(&mut self.fast_forward, "Fast-forward");
                     ui.checkbox(&mut self.settings.fullscreen, "Fullscreen (F11)");
+                    ui.add(
+                        egui::Slider::new(&mut self.settings.fast_forward_multiplier, 1..=8)
+                            .text("Fast-forward speed (x)"),
+                    );
                     if ui.button("Frame Advance (F10)").clicked() {
                         self.step_once = true;
                         ui.close_menu();
