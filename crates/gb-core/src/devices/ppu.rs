@@ -272,11 +272,17 @@ impl Ppu {
         let index = match addr {
             0xFF68 => io[0x68] & 0x3F,
             0xFF69 => {
+                if !self.cgb {
+                    return 0xFF;
+                }
                 let i = io[0x68] & 0x3F;
                 return self.bg_pal[i as usize];
             }
             0xFF6A => io[0x6A] & 0x3F,
             0xFF6B => {
+                if !self.cgb {
+                    return 0xFF;
+                }
                 let i = io[0x6A] & 0x3F;
                 return self.obj_pal[i as usize];
             }
@@ -288,7 +294,7 @@ impl Ppu {
 
     pub(crate) fn write_bg_pal(&mut self, value: u8, io: &mut [u8; 0x80]) {
         let i = io[0x68] & 0x3F;
-        if self.mode != 3 {
+        if self.cgb && self.mode != 3 {
             self.bg_pal[i as usize] = value;
         }
         if io[0x68] & 0x80 != 0 {
@@ -298,7 +304,7 @@ impl Ppu {
 
     pub(crate) fn write_obj_pal(&mut self, value: u8, io: &mut [u8; 0x80]) {
         let i = io[0x6A] & 0x3F;
-        if self.mode != 3 {
+        if self.cgb && self.mode != 3 {
             self.obj_pal[i as usize] = value;
         }
         if io[0x6A] & 0x80 != 0 {
@@ -598,6 +604,17 @@ impl Ppu {
                 left = left.min((self.stat_delay as u32).max(1));
             }
             let chunk = remaining.min(left);
+            // On CGB the line-144 mode 2 STAT interrupt is asserted one
+            // M-cycle before VBlank starts.
+            if self.cgb_hw
+                && self.mode == 0
+                && self.ly == 143
+                && self.mode_len > 0
+                && self.mode_len.saturating_sub(self.dot + chunk) == 4
+                && io[0x41] & 0x20 != 0
+            {
+                io[0x0F] |= 0x02;
+            }
             if self.mode == 3 {
                 self.advance_mode3(chunk, io, vram, oam);
             } else {
@@ -662,7 +679,7 @@ impl Ppu {
                 io[0x0F] |= 0x01;
                 self.vblank_interrupts += 1;
                 // DMG OAM-IRQ line quirk at the mode 0->1 transition.
-                if !stat_asserted(old) && old & 0x20 != 0 {
+                if !self.cgb_hw && !stat_asserted(old) && old & 0x20 != 0 {
                     io[0x0F] |= 0x02;
                 }
             }

@@ -167,6 +167,14 @@ impl Bus {
         self.io[0x0F] = 0xE1;
         self.io[0x40] = 0x91; // LCD on, BG + OBJ enabled
         self.io[0x47] = 0xFC;
+        if self.is_cgb {
+            self.io[0x4C] = 0xFF;
+            self.io[0x68] = 0x08;
+            self.io[0x6A] = 0x10;
+            self.io[0x6C] = 0xFF;
+            self.io[0x74] = 0xFF;
+            self.io[0x75] = 0x00;
+        }
         self.timer.div_counter = if self.is_cgb { 0x2678 } else { 0xABCC };
         self.io[0x04] = (self.timer.div_counter >> 8) as u8;
         for (reg, value) in [
@@ -300,13 +308,35 @@ impl Bus {
             0xFF41 => self.io[0x41] | 0x80,
             // The CGB registers do not exist on the DMG.
             0xFF4C..=0xFF7F if !self.is_cgb => 0xFF,
+            0xFF4C => 0xFF,
             0xFF4D => {
+                if !self.ppu.cgb {
+                    return 0xFF;
+                }
                 let speed = if self.double_speed { 0x80 } else { 0 };
                 (self.io[0x4D] & 0x01) | speed | 0x7E
             }
             0xFF4F => self.io[0x4F] | 0xFE,
+            0xFF51..=0xFF54 | 0xFF56 => 0xFF,
+            0xFF55 => {
+                if !self.ppu.cgb || !self.hdma_active {
+                    0xFF
+                } else {
+                    ((self.hdma_len / 0x10).saturating_sub(1) & 0x7F) as u8
+                }
+            }
+            0xFF6C | 0xFF74 => 0xFF,
+            0xFF72 | 0xFF73 => self.io[(addr - 0xFF00) as usize],
+            0xFF75 => (self.io[0x75] & 0x70) | 0x8F,
+            0xFF76 | 0xFF77 => 0x00,
             0xFF68..=0xFF6B => self.ppu.read_pal_reg(addr, &self.io),
-            0xFF70 => self.io[0x70] | 0xF8,
+            0xFF70 => {
+                if self.ppu.cgb {
+                    self.io[0x70] | 0xF8
+                } else {
+                    0xFF
+                }
+            }
             0xFF4E | 0xFF50 | 0xFF57..=0xFF67 | 0xFF6D..=0xFF6F | 0xFF71 | 0xFF78..=0xFF7F => 0xFF,
             0xFF40..=0xFF7F => self.io[(addr - 0xFF00) as usize],
             0xFF80..=0xFFFE => self.hram[(addr - 0xFF80) as usize],
@@ -368,13 +398,25 @@ impl Bus {
             0xFF4C..=0xFF7F if !self.is_cgb => {}
             0xFF4D => self.io[0x4D] = value & 0x01,
             0xFF4F => self.io[0x4F] = value & 0x01,
-            0xFF51..=0xFF54 => self.io[(addr - 0xFF00) as usize] = value,
-            0xFF55 => self.hdma_start(value),
+            0xFF51..=0xFF54 => {
+                if self.ppu.cgb {
+                    self.io[(addr - 0xFF00) as usize] = value;
+                }
+            }
+            0xFF55 => {
+                if self.ppu.cgb {
+                    self.hdma_start(value);
+                }
+            }
             0xFF68 => self.io[0x68] = value,
             0xFF69 => self.ppu.write_bg_pal(value, &mut self.io),
             0xFF6A => self.io[0x6A] = value,
             0xFF6B => self.ppu.write_obj_pal(value, &mut self.io),
-            0xFF70 => self.io[0x70] = value & 0x07,
+            0xFF70 => {
+                if self.ppu.cgb {
+                    self.io[0x70] = value & 0x07;
+                }
+            }
             0xFF47..=0xFF49 => {
                 self.ppu.write_dmg_palette(addr, value, &mut self.io);
             }

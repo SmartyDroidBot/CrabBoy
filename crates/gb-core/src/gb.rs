@@ -39,13 +39,16 @@ impl Gb {
             cpu.f = 0x80;
             cpu.b = 0x00;
             cpu.c = 0x00;
-            cpu.d = 0xFF;
-            cpu.e = 0x00;
+            cpu.d = 0x00;
+            cpu.e = 0x08;
             cpu.h = 0x00;
-            cpu.l = 0x0D;
-            // KEY0: write the cartridge's CGB compatibility flag, as the boot
-            // ROM does when leaving full CGB mode.
-            bus.io[0x4C] = bus.cart.cgb_flag;
+            cpu.l = 0x7C;
+            cpu.sp = 0xFFFE;
+            // KEY0: write the cartridge's CGB compatibility flag for colour
+            // cartridges; DMG carts leave the register untouched.
+            if bus.ppu.cgb {
+                bus.io[0x4C] = bus.cart.cgb_flag;
+            }
         }
         Gb { cpu, bus }
     }
@@ -641,10 +644,11 @@ mod tests {
         assert_eq!(emu.cpu.a, 0x11, "A=$11 marks CGB hardware to the game");
         assert_eq!(emu.cpu.f, 0x80, "CGB boot leaves F=$80");
         assert_eq!(emu.cpu.c, 0x00);
-        assert_eq!(emu.cpu.d, 0xFF);
-        assert_eq!(emu.cpu.e, 0x00);
+        assert_eq!(emu.cpu.d, 0x00);
+        assert_eq!(emu.cpu.e, 0x08);
         assert_eq!(emu.cpu.h, 0x00);
-        assert_eq!(emu.cpu.l, 0x0D);
+        assert_eq!(emu.cpu.l, 0x7C);
+        assert_eq!(emu.cpu.sp, 0xFFFE);
         assert_eq!(emu.bus.io[0x4C], 0x80, "KEY0 = cart CGB flag");
     }
 
